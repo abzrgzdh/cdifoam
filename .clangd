@@ -1,0 +1,26 @@
+# clangd configuration for OpenFOAM v2606 (ESI).
+#
+# Include paths cannot be expanded from environment variables here. Either
+#   * generate a compilation database:  wmake -with-bear applications/solvers/cdiFoam
+#     (writes compile_commands.json), or
+#   * add the -I lines below with your own $WM_PROJECT_DIR.
+CompileFlags:
+  Add:
+    - -std=c++17
+    - -DOPENFOAM=2606
+    - -DWM_DP
+    - -DWM_LABEL_SIZE=32
+    - -DNoRepository
+    - -ftemplate-depth=1000
+    - -Wno-old-style-cast
+    # - -I/path/to/OpenFOAM-v2606/src/OpenFOAM/lnInclude
+    # - -I/path/to/OpenFOAM-v2606/src/OSspecific/POSIX/lnInclude
+    # - -I/path/to/OpenFOAM-v2606/src/finiteVolume/lnInclude
+    # - -I/path/to/OpenFOAM-v2606/src/meshTools/lnInclude
+    # - -I/path/to/OpenFOAM-v2606/src/sampling/lnInclude
+Diagnostics:
+  UnusedIncludes: None
+  Suppress:
+    - pp_file_not_found      # until include paths are configured
+Index:
+  Background: Build

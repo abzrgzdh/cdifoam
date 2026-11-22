@@ -1,0 +1,67 @@
+# Time directories (but not 0.orig)
+**/[1-9]/
+**/[0-9].[0-9]*
+**/[1-9][0-9]*.[0-9]*
+**/[1-9][0-9]*
+# Generated from 0.orig by Allrun.init
+**/0/
+
+# Decomposed cases
+**/processor*/
+
+# Mesh
+**/constant/polyMesh/
+**/constant/polyMesh.*/
+
+# Logs and results
+**/log
+**/log.*
+**/postProcessing/
+**/*.foam
+**/*.OpenFOAM
+
+# Dynamic code (coded BCs, function objects, #calc)
+**/dynamicCode/
+
+# wmake products
+platforms/
+**/Make/linux*/
+**/Make/darwin*/
+**/lnInclude/
+*.o
+*.dep
+*.dylib
+*.so
+compile_commands.json
+.cache/
+
+# Animations / media
+anim.*
+*.mp4
+*.gif
+
+# Compressed files
+*.gz
+
+# LaTeX build products
+doc/*.aux
+doc/*.log
+doc/*.out
+doc/*.toc
+doc/*.bbl
+doc/*.blg
+doc/*.fls
+doc/*.fdb_latexmk
+doc/*.synctex.gz
+doc/*.pdf
+
+# Python
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+*.swp
+*~
+.vscode/
+.idea/

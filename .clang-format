@@ -1,0 +1,3 @@
+# Formatting is intentionally disabled: OpenFOAM code style is kept by hand.
+DisableFormat: true
+SortIncludes: Never
