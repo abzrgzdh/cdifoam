@@ -1,0 +1,47 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  8
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      transportProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Diffusivity in Electrode
+De              De [0 2 -1 0 0 0 0] 0.95e-09;
+
+// Diffusivity in the gap (free solution) [m^2/s]; De/D = 0.5 (optional, default 2*De)
+D               1.9e-09;
+
+// Name of the electrode cellZone (blockMeshDict); default "electrode"
+electrodeZone   electrode;
+
+// Micro- and macropore porosity of the electrode
+Pmi              Pmi [0 0 0 0 0 0 0] 0.3;
+Pma              Pma [0 0 0 0 0 0 0] 0.4;
+
+// ---- cdiFoam v2 options (plain numbers) ----------------------------------- //
+
+// Start-up: p = EV - pD - (2F/Cm) c e^Mu sinh(pD/VT) in the electrode.
+// Keep 'true' for charge and discharge.
+resetP          true;
+
+// External series resistance [ohm]. 0 = ideal voltage source.
+// Hemmatifar et al. (2015), Table 1: 4.7
+Rc              0;
+
+W               0.02;       // electrode width [m] (into the page)
+thickness       2e-4;       // z-extent of the 2D mesh [m] (blockMeshDict: +-0.1 mm)
+c0              20;         // inlet concentration [mol/m^3]
+mtot            1.42e-3;    // dry mass of both electrodes [kg]
+Mw              74.55e-3;   // KCl molar mass [kg/mol]
+
+// ************************************************************************* //

@@ -1,0 +1,84 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+# macOS: make system Scotch libraries available to child processes
+export FOAM_LD_LIBRARY_PATH="/opt/scotch/lib${FOAM_LD_LIBRARY_PATH:+:$FOAM_LD_LIBRARY_PATH}"
+
+. "${WM_PROJECT_DIR:?}/bin/tools/RunFunctions"
+
+# RunFunctions only initializes DYLD_LIBRARY_PATH if it is empty.
+# Explicitly prepend Scotch in case it already contains other paths.
+export DYLD_LIBRARY_PATH="/opt/scotch/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+#------------------------------------------------------------------------------
+# Charge (adsorption) followed by discharge (desorption, EV = 0).
+#
+#   ./Allrun              serial
+#   ./Allrun -parallel    decomposed (system/decomposeParDict)
+#
+# Stage end times [s]; tau = Le^2/De = 486.7 s. In Hemmatifar's Fig. 4 the
+# discharge starts at t* = 14.4 (about 2 h) and the plot ends at t* = 28:
+#   T_CHARGE=7010 (14.4 tau)  T_DISCHARGE=13630 (28 tau)  ./Allrun
+
+T_CHARGE=${T_CHARGE:-7010}
+T_DISCHARGE=${T_DISCHARGE:-13630}
+
+parallel=false
+[ "$1" = "-parallel" ] && parallel=true
+
+# setEntry <file> <keyword> <value>: rewrite a one-line "keyword  value;" entry
+setEntry()
+{
+    sed -i.bak "s/^$2[[:space:]].*/$2 $3;/" "$1" && rm -f "$1.bak"
+}
+
+# Run the solver for one stage <name> (log.cdiFoam.<name>)
+runCDI()
+{
+    if $parallel
+    then
+        runParallel -s "$1" cdiFoam
+    else
+        runApplication -s "$1" cdiFoam
+    fi
+}
+
+# Electrode potential EV = V_cell/2 [V] of the two stages. Allrun only WRITES it
+# to constant/electrochemicalProperties (it is never read back from there, so an
+# interrupted earlier run cannot leave a wrong value behind). The charge value is
+# restored on exit.
+#   EV_CHARGE=0.4 ./Allrun        # 0.8 V cell voltage
+EV_CHARGE=${EV_CHARGE:-0.5}
+EV_DISCHARGE=0
+
+trap 'setEntry constant/electrochemicalProperties EV "$EV_CHARGE"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+
+./Allrun.pre
+./Allrun.init
+
+$parallel && runApplication decomposePar -force
+
+#------------------------------------------------------------------------------
+# Stage 1: charge
+
+echo "Stage 1 (charge): EV = $EV_CHARGE V, endTime = $T_CHARGE s"
+setEntry constant/electrochemicalProperties EV "$EV_CHARGE"
+setEntry system/controlDict endTime "$T_CHARGE"
+runCDI adsorption
+
+#------------------------------------------------------------------------------
+# Stage 2: discharge (short circuit). cdiFoam rebuilds p from pD and c at
+# start-up (resetP), so only EV and endTime change.
+
+$parallel && runApplication -s adsorption reconstructPar -latestTime
+
+echo "Stage 2 (discharge): EV = $EV_DISCHARGE V, endTime = $T_DISCHARGE s"
+setEntry constant/electrochemicalProperties EV "$EV_DISCHARGE"
+setEntry system/controlDict endTime "$T_DISCHARGE"
+
+$parallel && runApplication -s desorption decomposePar -latestTime -force
+runCDI desorption
+$parallel && runApplication -s desorption reconstructPar -latestTime
+
+#------------------------------------------------------------------------------
+echo "Done. Results: postProcessing/cdiDiagnostics.dat"

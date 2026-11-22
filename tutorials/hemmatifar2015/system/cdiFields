@@ -1,0 +1,21 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  cdiFields function object (src/functionObjects/cdiFunctionObjects).
+  cmCounter = c exp(Mu) exp(pD/VT) [mol/m3] (electrode only, EV > 0), kept in the
+  registry so that sampleMidline can sample it (writeField true also writes it).
+\*---------------------------------------------------------------------------*/
+
+cdiFields
+{
+    type            cdiFields;
+    libs            (cdiFunctionObjects);
+
+    electrodeZone   electrode;
+
+    writeField      false;          // true: write cmCounter to the time directories
+
+    // same control as sampleMidline
+    writeControl    runTime;
+    writeInterval   30;
+}
+
+// ************************************************************************* //

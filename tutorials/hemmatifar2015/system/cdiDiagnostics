@@ -1,0 +1,21 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  cdiDiagnostics function object (src/functionObjects/cdiFunctionObjects).
+  Output: postProcessing/cdiDiagnostics/<startTime>/cdiDiagnostics.dat
+  Parameters (Pmi, Pma, VT, Mu, c0, W, thickness, mtot, Mw) are read from
+  constant/transportProperties and constant/electrochemicalProperties; any of
+  them can be overridden here.
+\*---------------------------------------------------------------------------*/
+
+cdiDiagnostics
+{
+    type            cdiDiagnostics;
+    libs            (cdiFunctionObjects);
+
+    electrodeZone   electrode;      // cellZone made by blockMesh
+    outletPatch     outlet;
+
+    writeControl    timeStep;
+    writeInterval   1;
+}
+
+// ************************************************************************* //
