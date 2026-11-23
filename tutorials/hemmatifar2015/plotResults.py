@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Plot and sanity-check the cdiFoam results.
+
+Reads postProcessing/cdiDiagnostics.dat and the case dictionaries, plots the
+effluent concentration, Gamma(t), Sigma(t), current, charge efficiency and
+the global salt balance, and compares the end of the charge with the
+closed-form equilibrium of Hemmatifar et al. (2015), Eqs. 18-20.
+
+    ./plotResults.py                      # show the figure + print the checks
+    ./plotResults.py --log log.cdiFoam.adsorption --log log.cdiFoam.desorption
+    ./plotResults.py --save results.png   # write the figure
+    ./plotResults.py --ref reference/hemmatifar2015_fig4_model.csv      # overlay the paper's Fig. 4b
+    ./plotResults.py --ref reference/hemmatifar2015_fig4_experiment.csv --ref reference/hemmatifar2015_fig4_model.csv
+
+A reference CSV has the columns t_star,V0.4,V0.6,V0.8,V1.0 (or just t_star,c_over_c0);
+the column for V_cell = 2*EV is used unless --ref-col names another one.
+
+Columns of cdiDiagnostics.dat:
+    time  c_out_flux/c0  c_out_area/c0  Gamma_vol  Gamma_out  Gamma_inv
+    Sigma  I_ext  phiE  balance  nIter  residual
+(first solver version), or the 9 columns written by the function object
+cdiDiagnostics (no phiE / nIter / residual; use --log for the iteration counts).
+"""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+
+F = 96485.0  # C/mol
+
+
+# ---------------------------------------------------------------------------
+# Case parameters
+# ---------------------------------------------------------------------------
+def read_entry(path, key, default=None):
+    """Value of 'key value;' or 'key key [dims] value;' in an OpenFOAM dict."""
+    try:
+        text = Path(path).read_text()
+    except OSError:
+        return default
+    m = re.search(
+        r"^\s*%s\s+(?:\w+\s+\[[^\]]*\]\s+)?([-+0-9.eE]+)\s*;" % re.escape(key),
+        text,
+        re.M,
+    )
+    return float(m.group(1)) if m else default
+
+
+def case_parameters(case, args):
+    ec = Path(case) / "constant/electrochemicalProperties"
+    tp = Path(case) / "constant/transportProperties"
+    p = dict(
+        EV=read_entry(ec, "EV", 0.5),
+        VT=read_entry(ec, "VT", 25.85e-3),
+        Cm=read_entry(ec, "CapSt", 150e6),
+        mu=read_entry(ec, "Mu", 1.5),
+        De=read_entry(tp, "De", 0.95e-9),
+        pm=read_entry(tp, "Pmi", 0.3),
+        pM=read_entry(tp, "Pma", 0.4),
+        c0=read_entry(tp, "c0", 20.0),
+        W=read_entry(tp, "W", 0.02),
+        mtot=read_entry(tp, "mtot", 1.42e-3),
+        Mw=read_entry(tp, "Mw", 74.55e-3),
+        Rc=read_entry(tp, "Rc", 0.0),
+        Le=0.68e-3,
+        L=0.1,
+    )
+    for k in ("EV", "Le", "L"):
+        v = getattr(args, k)
+        if v is not None:
+            p[k] = v
+    p["tau"] = p["Le"] ** 2 / p["De"]
+    return p
+
+
+def donnan_equilibrium(p, EV):
+    """Hemmatifar Eq. 18: EV/VT = x + beta c0 sinh(x), x = dphi_D/VT."""
+    beta = 2 * F * np.exp(p["mu"]) / (p["Cm"] * p["VT"])
+    target = EV / p["VT"]
+    lo, hi = 0.0, target + 1.0
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if mid + beta * p["c0"] * np.sinh(mid) < target:
+            lo = mid
+        else:
+            hi = mid
+    x = 0.5 * (lo + hi)
+    Ve = p["L"] * p["Le"] * p["W"]  # one electrode
+    pre = p["pm"] * p["c0"] * np.exp(p["mu"]) * Ve
+    gamma = 2 * pre * (np.cosh(x) - 1) * p["Mw"] / p["mtot"] * 1e3  # mg/g  (two electrodes)
+    sigma = 2 * F * pre * np.sinh(x) / (p["mtot"] * 1e3)           # C/g
+    return dict(x=x, dphiD=x * p["VT"], gamma=gamma, sigma=sigma, eff=np.tanh(x / 2))
+
+
+# ---------------------------------------------------------------------------
+# Data
+# ---------------------------------------------------------------------------
+NAMES9 = [   # function object cdiDiagnostics
+    "t", "c_flux", "c_area", "gamma_vol", "gamma_out", "gamma_inv",
+    "sigma", "I", "balance",
+]
+NAMES12 = [  # first solver version (single file written by the solver)
+    "t", "c_flux", "c_area", "gamma_vol", "gamma_out", "gamma_inv",
+    "sigma", "I", "phiE", "balance", "nIter", "resid",
+]
+
+
+def load(path):
+    """Diagnostics of one or more stages.
+
+    path is the directory postProcessing/cdiDiagnostics (one sub-directory per
+    start time, written by the function object) or a single data file.
+    """
+    path = Path(path)
+    if path.is_dir():
+        files = sorted(path.glob("*/cdiDiagnostics.dat"), key=lambda f: float(f.parent.name))
+        starts = [float(f.parent.name) for f in files]
+    else:
+        files, starts = [path], []
+    blocks = []
+    for f in files:
+        try:
+            blk = np.loadtxt(f, comments="#", ndmin=2)
+        except (ValueError, OSError):
+            continue
+        if blk.size:
+            blocks.append(blk)
+    if not blocks:
+        sys.exit(f"no data found in {path}")
+    data = np.vstack(blocks)
+    names = NAMES9 if data.shape[1] == 9 else NAMES12 if data.shape[1] == 12 else None
+    if names is None:
+        sys.exit(f"{path}: expected 9 or 12 columns, found {data.shape[1]}")
+
+    restart = None
+    first_end = None                            # last row of the first run before the restart
+    go_offset = 0.0                             # Gamma_out of the first run at the restart time
+    back = np.where(np.diff(data[:, 0]) <= 0)[0]
+    if len(back):                               # overlapping times: a restarted run
+        restart = data[back[0] + 1, 0]
+        first = data[: back[0] + 1]
+        before = first[first[:, 0] <= restart]
+        first_end = {n: before[-1, i] for i, n in enumerate(names)}
+        go_offset = float(np.interp(restart, first[:, 0], first[:, 4]))
+    elif len(starts) > 1:                       # one directory per stage
+        restart = starts[1]
+        before = data[data[:, 0] <= restart]
+        first_end = {n: before[-1, i] for i, n in enumerate(names)}
+    _, idx = np.unique(data[::-1, 0], return_index=True)
+    data = data[::-1][idx]
+    out = {n: data[:, i] for i, n in enumerate(names)}
+    for n in ("phiE", "nIter", "resid"):        # not written by the function object
+        out.setdefault(n, np.full(len(data), np.nan))
+    out["restart"] = restart
+    out["first_end"] = first_end
+    out["go_offset"] = go_offset
+    return out
+
+
+def parse_logs(paths):
+    """Outer iterations and residuals from the solver logs ('outer iters = N, residual = R')."""
+    n, r = [], []
+    pat = re.compile(r"outer iters = (\d+), residual = ([-+0-9.eE]+)")
+    for pth in paths:
+        for line in Path(pth).read_text(errors="replace").splitlines():
+            m = pat.search(line)
+            if m:
+                n.append(int(m.group(1)))
+                r.append(float(m.group(2)))
+    return np.array(n), np.array(r)
+
+
+def read_table(path):
+    """CSV with '#' comment lines and a header row -> (names, 2-D array)."""
+    lines = [l.strip() for l in Path(path).read_text().splitlines()]
+    lines = [l for l in lines if l and not l.startswith("#")]
+    names = [n.strip() for n in lines[0].split(",")]
+    data = np.array([[float(v) for v in l.split(",")] for l in lines[1:]])
+    return names, data
+
+
+def at(d, t, key):
+    return np.interp(t, d["t"], d[key])
+
+
+# ---------------------------------------------------------------------------
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--case", default=".", help="case directory (default .)")
+    ap.add_argument("--dat", default=None,
+                    help="diagnostics directory or file (default postProcessing/cdiDiagnostics)")
+    ap.add_argument("--log", action="append", default=[],
+                    help="solver log(s) for the outer-iteration statistics (repeatable), e.g. log.cdiFoam.adsorption")
+    ap.add_argument("--EV", type=float, default=None, help="charge electrode potential [V] (default: constant/electrochemicalProperties)")
+    ap.add_argument("--Le", type=float, default=None, help="electrode thickness [m] (default 0.68e-3)")
+    ap.add_argument("--L", type=float, default=None, help="electrode length [m] (default 0.1)")
+    ap.add_argument("--t-charge", type=float, default=None,
+                    help="end of the charge stage [s] (default: start of the restarted run, else 14.4 tau)")
+    ap.add_argument("--legacy-balance", action="store_true",
+                    help="recompute the balance for diagnostics written by the first cdiFoam version")
+    ap.add_argument("--seconds", action="store_true", help="plot against t [s] instead of t* = t De/Le^2")
+    ap.add_argument("--ref", action="append", default=[], help="reference CSV to overlay on the effluent plot (repeatable)")
+    ap.add_argument("--ref-col", default=None, help="column of the reference CSV (default V<2*EV>, e.g. V1.0)")
+    ap.add_argument("--save", default=None, help="write the figure to this file")
+    ap.add_argument("--no-show", action="store_true", help="do not open a window")
+    args = ap.parse_args()
+
+    case = Path(args.case)
+    if args.dat:
+        dat = Path(args.dat)
+    elif (case / "postProcessing/cdiDiagnostics").is_dir():
+        dat = case / "postProcessing/cdiDiagnostics"
+    else:
+        dat = case / "postProcessing/cdiDiagnostics.dat"      # first solver version
+    if not dat.exists():
+        sys.exit(f"{dat} not found - run the case first")
+
+    p = case_parameters(case, args)
+    d = load(dat)
+    if args.t_charge:
+        t_charge = args.t_charge
+    elif d["restart"] is not None:
+        t_charge = d["restart"]               # the discharge run starts here
+    else:
+        t_charge = 14.4 * p["tau"]
+    if args.legacy_balance:
+        # files written before the balance fix: Gamma_inv and Gamma_out were half-cell values
+        # (and Gamma_out restarted from zero in the discharge run)
+        off = np.where(d["t"] >= (d["restart"] if d["restart"] is not None else np.inf), d["go_offset"], 0.0)
+        d["gamma_out"] = 2 * (d["gamma_out"] + off)
+        d["gamma_inv"] = 2 * d["gamma_inv"]
+        d["balance"] = d["gamma_vol"] + d["gamma_inv"] - d["gamma_out"]
+    eq = donnan_equilibrium(p, p["EV"])
+
+    scale = 1.0 if args.seconds else 1.0 / p["tau"]
+    xlabel = "t [s]" if args.seconds else r"$t^* = t\,D_e/L_e^2$"
+    x = d["t"] * scale
+    xc = t_charge * scale
+
+    # charge efficiency  Lambda = F * (mol salt) / (charge) = F*Gamma/(Mw*Sigma)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        eff = F * (d["gamma_vol"] / 1e3 / (p["Mw"] * 1e3)) / d["sigma"]
+    eff[d["sigma"] < 0.02 * np.max(d["sigma"])] = np.nan     # undefined when (almost) no charge is stored
+    eff[d["t"] > t_charge] = np.nan                           # defined for the charging process only
+
+    # ---- checks -----------------------------------------------------------
+    print(f"tau = Le^2/De = {p['tau']:.1f} s;  EV = {p['EV']} V (V_cell = {2*p['EV']} V), Rc = {p['Rc']} ohm")
+    print(f"closed-form equilibrium (Eqs. 18-20): dphi_D = {eq['dphiD']*1e3:.1f} mV, "
+          f"Gamma = {eq['gamma']:.2f} mg/g, Sigma = {eq['sigma']:.2f} C/g, charge efficiency = {eq['eff']:.3f}")
+    print()
+
+    ok = True
+
+    def report(name, passed, text):
+        nonlocal ok
+        ok &= bool(passed)
+        print(f"[{'PASS' if passed else 'FAIL'}] {name}: {text}")
+
+    eq0 = donnan_equilibrium(p, p["EV"])
+    report("response", np.max(d["gamma_vol"]) > 0.01 * eq0["gamma"],
+           f"max Gamma_vol = {np.max(d['gamma_vol']):.3g} mg/g (a charge at EV = {p['EV']} V should reach about "
+           f"{eq0['gamma']:.1f}); if ~0 check EV in constant/electrochemicalProperties")
+    finite = all(
+        np.all(np.isfinite(v))
+        for k, v in d.items()
+        if k not in ("restart", "first_end", "go_offset") and not np.all(np.isnan(v))   # skip absent columns
+    )
+    report("finite values", finite, "no NaN/Inf in the diagnostics")
+
+    scaleG = max(np.max(np.abs(d["gamma_vol"])), 1e-3)     # floor: roundoff is not an error
+    berr = np.max(np.abs(d["balance"])) / scaleG
+    report("global salt balance", berr < 0.01,
+           f"max |Gamma_vol + Gamma_inv - Gamma_out| = {berr*100:.2f} % of the largest Gamma (limit 1 %)")
+
+    nit, res = parse_logs(args.log) if args.log else (d["nIter"][~np.isnan(d["nIter"])], d["resid"][~np.isnan(d["resid"])])
+    if len(nit):
+        hit = np.mean(nit >= 30) * 100
+        report("outer iterations", hit < 1.0,
+               f"max {int(nit.max())}, mean {nit.mean():.1f}; steps at the 30-iteration cap: {hit:.1f} %")
+    else:
+        print("[ -- ] outer iterations: pass the solver log(s) with --log to check them")
+
+    i_end = np.searchsorted(d["t"], t_charge, side="right") - 1
+    if i_end >= 0 and d["t"][-1] >= 0.5 * t_charge:
+        if d["first_end"] is not None:            # state just before the restart
+            fe = d["first_end"]
+            te, g, s = fe["t"], fe["gamma_vol"], fe["sigma"]
+            e = F * (g / 1e3 / (p["Mw"] * 1e3)) / s if s > 0 else float("nan")
+        else:
+            te, g, s, e = d["t"][i_end], d["gamma_vol"][i_end], d["sigma"][i_end], eff[i_end]
+        print(f"\nend of charge (t = {te:.0f} s = {te/p['tau']:.1f} tau):")
+        report("Gamma_vol / Gamma_eq", 0.85 < g / eq["gamma"] < 1.02, f"{g:.2f} / {eq['gamma']:.2f} mg/g = {g/eq['gamma']:.3f}")
+        report("Sigma / Sigma_eq", 0.85 < s / eq["sigma"] < 1.02, f"{s:.2f} / {eq['sigma']:.2f} C/g = {s/eq['sigma']:.3f}")
+        report("charge efficiency", abs(e - eq["eff"]) < 0.05, f"{e:.3f} vs tanh(x/2) = {eq['eff']:.3f}")
+        print("      (not yet at equilibrium after 14 tau? ratios below 1 that still rise are fine;"
+              " ratios above 1 are not)")
+
+    ch = d["t"] <= t_charge
+    if ch.any():
+        k = np.argmin(d["c_flux"][ch])
+        print(f"\nmin c_out/c0 during charge: {d['c_flux'][ch][k]:.3f} at t* = {d['t'][ch][k]/p['tau']:.2f}")
+    dis = d["t"] > t_charge
+    if dis.any():
+        k = np.argmax(d["c_flux"][dis])
+        print(f"max c_out/c0 during discharge: {d['c_flux'][dis][k]:.3f} at t* = {d['t'][dis][k]/p['tau']:.2f}")
+    print(f"max current {np.max(np.abs(d['I'])):.3f} A (limited by Rc = {p['Rc']} ohm if > 0)")
+    print("\nOverall:", "PASS" if ok else "CHECK THE FAILED ITEMS")
+
+    # ---- figure -----------------------------------------------------------
+    import matplotlib
+
+    if args.no_show or args.save:
+        matplotlib.use("Agg") if args.no_show else None
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(2, 3, figsize=(14, 7.5), constrained_layout=True)
+    ax = ax.ravel()
+
+    a = ax[0]
+    a.plot(x, d["c_flux"], label="flux-weighted")
+    a.plot(x, d["c_area"], "--", lw=1, label="area average")
+    marks = ["k.", "kx", "k+"]
+    for n, rf in enumerate(args.ref):
+        names, tab = read_table(rf)
+        col = args.ref_col or f"V{2 * p['EV']:.1f}"
+        if col not in names:
+            col = names[1]
+        rx = tab[:, 0] * (p["tau"] if args.seconds else 1.0)
+        label = Path(rf).stem.replace("hemmatifar2015_", "").replace("_", " ") + f" ({col})"
+        a.plot(rx, tab[:, names.index(col)], marks[n % len(marks)], ms=3, alpha=0.7, label=label)
+    a.axvline(xc, color="gray", ls=":")
+    a.set_ylabel(r"$c_{out}/c_0$")
+    a.set_title("effluent concentration")
+    a.legend()
+
+    a = ax[1]
+    a.plot(x, d["gamma_vol"], label=r"$\Gamma$ (micropores)")
+    a.plot(x, d["gamma_out"], "--", label=r"$\Gamma$ (outflow balance)")
+    a.axhline(eq["gamma"], color="gray", ls="-.", lw=1, label="equilibrium (Eq. 19)")
+    a.axvline(xc, color="gray", ls=":")
+    a.set_ylabel("mg/g")
+    a.set_title("adsorbed salt")
+    a.legend(loc="center right", fontsize=8)
+
+    a = ax[2]
+    a.plot(x, d["sigma"])
+    a.axhline(eq["sigma"], color="gray", ls="-.", lw=1, label="equilibrium (Eq. 20)")
+    a.axvline(xc, color="gray", ls=":")
+    a.set_ylabel("C/g")
+    a.set_title(r"transferred charge $\Sigma$")
+    a.legend()
+
+    a = ax[3]
+    a.plot(x, d["I"])
+    a.axhline(0, color="k", lw=0.5)
+    a.axvline(xc, color="gray", ls=":")
+    a.set_ylabel("A")
+    a.set_title("external current")
+    a.set_yscale("symlog", linthresh=1e-4)
+
+    a = ax[4]
+    a.plot(x, eff)
+    a.axhline(eq["eff"], color="gray", ls="-.", lw=1, label=r"equilibrium $\tanh(x/2)$")
+    a.axvline(xc, color="gray", ls=":")
+    a.set_ylim(0, 1.05)
+    a.set_title(r"charge efficiency $\Lambda = F\Gamma/(M_w\Sigma)$")
+    a.legend()
+
+    a = ax[5]
+    a.plot(x, d["balance"], label="balance")
+    a.plot(x, d["gamma_inv"], "--", lw=1, label=r"$\Gamma_{inv}$ (gap + macropores)")
+    a.axvline(xc, color="gray", ls=":")
+    a.set_ylabel("mg/g")
+    a.set_title(r"$\Gamma_{vol}+\Gamma_{inv}-\Gamma_{out}$ (should be $\approx 0$)")
+    a.legend()
+
+    for a in ax:
+        a.set_xlabel(xlabel)
+        a.grid(alpha=0.3)
+
+    if args.save:
+        fig.savefig(args.save, dpi=200)
+        print(f"figure written to {args.save}")
+    if not args.no_show:
+        plt.show()
+
+
+if __name__ == "__main__":
+    main()

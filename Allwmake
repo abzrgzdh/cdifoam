@@ -1,0 +1,16 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+#------------------------------------------------------------------------------
+# Build the CDI function-object library, utilities and solver into
+# $FOAM_USER_LIBBIN / $FOAM_USER_APPBIN.
+# Requires a sourced OpenFOAM (ESI v2606) environment.
+
+: "${WM_PROJECT_DIR:?OpenFOAM environment is not sourced}"
+
+set -e
+
+wmake libso src/functionObjects/cdiFunctionObjects
+wmake applications/utilities/initializeVelocity
+wmake applications/solvers/cdiFoam
+
+#------------------------------------------------------------------------------
