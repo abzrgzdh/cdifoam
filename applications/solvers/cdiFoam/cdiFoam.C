@@ -183,7 +183,14 @@ int main(int argc, char *argv[])
         qOld = q;
         wOld = w;
 
+        const bool verbose = outerVerbose.found(runTime.timeIndex());
+        if (verbose)
+        {
+            Info<< "[verbose] timeIndex " << runTime.timeIndex() << nl;
+        }
+
         label iter = 0;
+        bool converged = false;
         scalar resid = GREAT;
         scalar residC = 0, residP = 0, residE = 0;  // contributions, for the log
 
@@ -297,7 +304,35 @@ int main(int argc, char *argv[])
             residE = mag(phiE - phiEPrev)/VTv;
             resid = max(residC, max(residP, residE));
 
-            if (resid < outerTol) { ++iter; break; }
+            if (verbose)
+            {
+                // Signed changes of this iteration: extremes of alternating
+                // sign mean oscillation, a fixed sign means slow creep
+                const scalarField dpS(p.primitiveField() - pPrev);
+                const scalarField dcS(c.primitiveField() - cPrev);
+                const scalar nCells =
+                    returnReduce(scalar(dpS.size()), sumOp<scalar>());
+
+                Info<< "    outer " << iter + 1
+                    << ": resC " << residC
+                    << " resP " << residP
+                    << " resE " << residE
+                    << " | dp/VT max " << gMax(dpS)/VTv
+                    << " min " << gMin(dpS)/VTv
+                    << " rms " << Foam::sqrt(gSumSqr(dpS)/nCells)/VTv
+                    << " | dc/c0 max " << gMax(dcS)/c0
+                    << " min " << gMin(dcS)/c0
+                    << " rms " << Foam::sqrt(gSumSqr(dcS)/nCells)/c0
+                    << " | cmin/c0 " << gMin(c.primitiveField())/c0
+                    << nl;
+            }
+
+            if (resid < outerTol)
+            {
+                converged = true;
+                ++iter;
+                break;
+            }
         }
 
         updateClosure();   // final consistent q, w, pD for this time level
@@ -310,7 +345,8 @@ int main(int argc, char *argv[])
             Info<< ", phiE = " << phiE << " V,"
                 << " I = " << externalCurrent(dt) << " A";
         }
-        Info<< nl << endl;
+        Info<< ", clock = " << runTime.elapsedClockTime() << " s"
+            << ", converged = " << label(converged) << nl << endl;
 
         runTime.write();
     }

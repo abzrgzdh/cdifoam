@@ -21,7 +21,10 @@ no region fields are needed.
 Settings worth knowing:
 - `system/myvars.h`: mesh density (`no_x_inlet_outlet`), Courant number `co` (implicit solver; 5-20).
 - `constant/transportProperties`: `Rc` (0 = ideal source; paper: 4.7 ohm - set it for the comparison with Fig. 4), `resetP`, geometry/mass for diagnostics.
-- `system/fvSolution`: `CDI { nOuter outerTol }`.
+- `system/fvSolution`: `CDI { nOuter outerTol }` and, optionally,
+  `outerVerbose (<time-step indices>)` to log every outer iteration of those
+  steps. The step log line ends with the wall-clock time and `converged = 0/1`
+  (`0`: the loop stopped at `nOuter` above `outerTol`).
 
 Output (function objects of `libcdiFunctionObjects`, called from `system/controlDict`, parameters in `system/cdiDiagnostics` and `system/cdiFields`):
 - `postProcessing/cdiDiagnostics/<startTime>/cdiDiagnostics.dat`: time, c_out/c0 (flux weighted and area averaged), Gamma_vol, Gamma_out, Gamma_inv [mg/g], Sigma [C/g], I [A], balance [mg/g].
