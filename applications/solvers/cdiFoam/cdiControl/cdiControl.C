@@ -44,12 +44,20 @@ bool Foam::cdiControl::read()
 
     nOuter_ = dict.getOrDefault<label>("nOuter", 30);
     outerTol_ = dict.getOrDefault<scalar>("outerTol", 1e-6);
+    andersonDepth_ = dict.getOrDefault<label>("andersonDepth", 0);
     outerVerbose_ = dict.getOrDefault<labelList>("outerVerbose", labelList());
 
     if (nOuter_ < 1)
     {
         FatalIOErrorInFunction(dict)
             << "nOuter must be at least 1, not " << nOuter_
+            << exit(FatalIOError);
+    }
+
+    if (andersonDepth_ < 0)
+    {
+        FatalIOErrorInFunction(dict)
+            << "andersonDepth must not be negative, not " << andersonDepth_
             << exit(FatalIOError);
     }
 
@@ -77,6 +85,7 @@ Foam::cdiControl::cdiControl(fvMesh& mesh, const word& dictName)
     solutionControl(mesh, dictName),
     nOuter_(30),
     outerTol_(1e-6),
+    andersonDepth_(0),
     outerVerbose_(),
     outerIter_(0),
     residual_(GREAT),
@@ -85,7 +94,8 @@ Foam::cdiControl::cdiControl(fvMesh& mesh, const word& dictName)
     read();
 
     Info<< nl << algorithmName_ << ": nOuter = " << nOuter_
-        << ", outerTol = " << outerTol_;
+        << ", outerTol = " << outerTol_
+        << ", andersonDepth = " << andersonDepth_;
 
     if (!outerVerbose_.empty())
     {

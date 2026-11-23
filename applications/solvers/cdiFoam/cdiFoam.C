@@ -65,6 +65,7 @@ Description
 #include "physicoChemicalConstants.H"
 #include "electrochemicalDimensions.H"
 #include "cdiControl.H"
+#include "cdiAnderson.H"
 
 int main(int argc, char *argv[])
 {
@@ -80,6 +81,9 @@ int main(int argc, char *argv[])
 
     // Outer-iteration settings: CDI dictionary of system/fvSolution
     cdiControl cdi(mesh);
+
+    // Acceleration of the outer iteration of every time step
+    cdiAnderson anderson(cdi.andersonDepth());
 
     #include "createFields.H"
 
@@ -203,6 +207,9 @@ int main(int argc, char *argv[])
 
         // Contributions to the residual, for the log
         scalar residC = 0, residP = 0, residE = 0;
+
+        // The history of the acceleration belongs to one time step
+        anderson.reset(cdi.andersonDepth());
 
         while (cdi.outerLoop())
         {
@@ -334,10 +341,46 @@ int main(int argc, char *argv[])
                     << " min " << gMin(dcS)/c0
                     << " rms " << Foam::sqrt(gSumSqr(dcS)/nCells)/c0
                     << " | cmin/c0 " << gMin(c.primitiveField())/c0
-                    << nl;
+                    << " | anderson " << anderson.nStored() << nl;
             }
 
             cdi.setResidual(resid);
+
+            // Anderson acceleration of the outer iteration: the sweep above
+            // maps (p, c) to new (p, c). The next iteration starts from the
+            // extrapolated state, except when this one has converged or was
+            // the last allowed one, which keep the result of the sweep.
+            if
+            (
+                anderson.active()
+             && !cdi.converged()
+             && cdi.outerIter() < cdi.nOuter()
+            )
+            {
+                const label nCells = mesh.nCells();
+                scalarField xAcc(2*nCells);
+                scalarField gAcc(2*nCells);
+
+                forAll(pPrev, i)
+                {
+                    xAcc[i] = pPrev[i]/VTv;
+                    xAcc[nCells + i] = cPrev[i]/c0;
+                    gAcc[i] = p[i]/VTv;
+                    gAcc[nCells + i] = c[i]/c0;
+                }
+
+                if (anderson.accelerate(xAcc, gAcc))
+                {
+                    forAll(pPrev, i)
+                    {
+                        p[i] = VTv*gAcc[i];
+                        c[i] = max(c0*gAcc[nCells + i], cMin);
+                    }
+
+                    p.correctBoundaryConditions();
+                    c.correctBoundaryConditions();
+                }
+            }
         }
 
         updateClosure();   // final consistent q, w, pD for this time level

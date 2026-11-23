@@ -38,6 +38,9 @@ Description
         nOuter          30;     // max outer iterations per time step
         outerTol        1e-6;   // max change of c/c0 and p/VT between two
                                 // outer iterations
+        andersonDepth   5;      // Anderson acceleration of the outer
+                                // iteration: number of previous iterations
+                                // used (0 = off)
         outerVerbose    (1 5 20 100);   // optional: time-step indices of
                                         // which every outer iteration is
                                         // printed to the log
@@ -89,6 +92,9 @@ class cdiControl
 
         //- Convergence tolerance of the outer iterations
         scalar outerTol_;
+
+        //- Depth of the Anderson acceleration (0 = off)
+        label andersonDepth_;
 
         //- Time-step indices with a verbose outer iteration log
         labelList outerVerbose_;
@@ -156,6 +162,12 @@ public:
             scalar outerTol() const
             {
                 return outerTol_;
+            }
+
+            //- Depth of the Anderson acceleration (0 = off)
+            label andersonDepth() const
+            {
+                return andersonDepth_;
             }
 
             //- Outer iterations done in the current time step

@@ -41,6 +41,11 @@ CDI
     nOuter      30;      // max outer iterations per time step
     outerTol    1e-6;    // max change of c/c0 and p/VT between two outer iterations
 
+    // Anderson acceleration of the outer iteration: number of previous outer
+    // iterations used to extrapolate p and c (0 = off). The plain iteration
+    // converges linearly with a factor that tends to 1 (0.97 at t* = 0.6)
+    andersonDepth  5;
+
     // Optional: print every outer iteration of these time steps
     // (residuals, signed changes, minimum c) to see how the loop converges
     // outerVerbose  (1 5 20 50 100 200);
