@@ -22,14 +22,16 @@ License
     along with OpenFOAM.  If not, see <http://www.gnu.org/licenses/>.
 
 Description
-    Dimension sets of the electrochemical quantities used by cdiFoam.
+    Dimension sets of the electrochemical quantities used by the CDI
+    solver and utilities (header only).
+
+    Add -I<path to>/src/dimensions to EXE_INC or LIB_INC of the application
+    or library that includes this file.
 
 \*---------------------------------------------------------------------------*/
 
 #ifndef electrochemicalDimensions_H
 #define electrochemicalDimensions_H
-
-// TODO: Move to src/dimensions/
 
 #include "dimensionSet.H"
 
