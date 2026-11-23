@@ -1,3 +1,4 @@
+cdiControl/cdiControl.C
 cdiFoam.C
 
 EXE = $(FOAM_USER_APPBIN)/cdiFoam

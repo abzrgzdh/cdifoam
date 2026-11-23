@@ -64,6 +64,7 @@ Description
 #include "fvCFD.H"
 #include "physicoChemicalConstants.H"
 #include "electrochemicalDimensions.H"
+#include "cdiControl.H"
 
 int main(int argc, char *argv[])
 {
@@ -76,6 +77,10 @@ int main(int argc, char *argv[])
     #include "setRootCaseLists.H"
     #include "createTime.H"
     #include "createMesh.H"
+
+    // Outer-iteration settings: CDI dictionary of system/fvSolution
+    cdiControl cdi(mesh);
+
     #include "createFields.H"
 
     // Plain numbers for the per-cell kernels, taken once from the
@@ -179,7 +184,7 @@ int main(int argc, char *argv[])
 
     Info<< "\nStarting time loop\n" << endl;
 
-    while (runTime.loop())
+    while (cdi.loop())
     {
         Info<< "Time = " << runTime.timeName() << nl << endl;
 
@@ -191,20 +196,15 @@ int main(int argc, char *argv[])
         qOld = q;
         wOld = w;
 
-        const bool verbose = outerVerbose.found(runTime.timeIndex());
-        if (verbose)
+        if (cdi.verbose())
         {
             Info<< "[verbose] timeIndex " << runTime.timeIndex() << nl;
         }
 
-        label iter = 0;
-        bool converged = false;
-        scalar resid = GREAT;
-
         // Contributions to the residual, for the log
         scalar residC = 0, residP = 0, residE = 0;
 
-        for (; iter < nOuter; ++iter)
+        while (cdi.outerLoop())
         {
             const scalarField cPrev(c.primitiveField());
             const scalarField pPrev(p.primitiveField());
@@ -312,9 +312,9 @@ int main(int argc, char *argv[])
             residC = gMax(dc)/max(c0, SMALL);
             residP = gMax(dp)/VTv;
             residE = mag(phiE - phiEPrev)/VTv;
-            resid = max(residC, max(residP, residE));
+            const scalar resid = max(residC, max(residP, residE));
 
-            if (verbose)
+            if (cdi.verbose())
             {
                 // Signed changes of this iteration: extremes of alternating
                 // sign mean oscillation, a fixed sign means slow creep
@@ -323,7 +323,7 @@ int main(int argc, char *argv[])
                 const scalar nCells =
                     returnReduce(scalar(dpS.size()), sumOp<scalar>());
 
-                Info<< "    outer " << iter + 1
+                Info<< "    outer " << cdi.outerIter()
                     << ": resC " << residC
                     << " resP " << residP
                     << " resE " << residE
@@ -337,17 +337,13 @@ int main(int argc, char *argv[])
                     << nl;
             }
 
-            if (resid < outerTol)
-            {
-                converged = true;
-                ++iter;
-                break;
-            }
+            cdi.setResidual(resid);
         }
 
         updateClosure();   // final consistent q, w, pD for this time level
 
-        Info<< "outer iters = " << iter << ", residual = " << resid
+        Info<< "outer iters = " << cdi.outerIter()
+            << ", residual = " << cdi.residual()
             << " (c " << residC << ", p " << residP
             << ", phiE " << residE << ")";
         if (Rc > 0)
@@ -356,7 +352,7 @@ int main(int argc, char *argv[])
                 << " I = " << externalCurrent(dt) << " A";
         }
         Info<< ", clock = " << runTime.elapsedClockTime() << " s"
-            << ", converged = " << label(converged) << nl << endl;
+            << ", converged = " << label(cdi.converged()) << nl << endl;
 
         runTime.write();
     }

@@ -216,19 +216,7 @@ const scalar c0 = transportProperties.lookupOrDefault<scalar>("c0", 20);
 const bool resetP
     = transportProperties.lookupOrDefault<bool>("resetP", false);
 
-// TODO: derive from solutionControl class (similar to simpleControl)
-const dictionary& cdiDict
-    = mesh.solutionDict().subOrEmptyDict("CDI");
-const label nOuter
-    = cdiDict.lookupOrDefault<label>("nOuter", 30);
-const scalar outerTol = cdiDict.lookupOrDefault<scalar>("outerTol", 1e-6);
-
-// Time-step indices (runTime.timeIndex()) of which every outer iteration is
-// printed to the log: diagnostics of the outer-loop convergence (empty = off)
-const labelList outerVerbose
-(
-    cdiDict.lookupOrDefault<labelList>("outerVerbose", labelList())
-);
+// Lower bound of the concentration in the closure and after the c solve
 const scalar cMin = 1e-9;
 
 // beta = 2 F exp(Mu) / (C_m V_T)   [m3/mol]
