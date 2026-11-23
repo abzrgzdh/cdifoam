@@ -104,7 +104,11 @@ int main(int argc, char *argv[])
                 scalar dx = -g/gp;
                 dx = max(min(dx, scalar(2)), scalar(-2));  // damp huge steps
                 x += dx;
-                if (mag(dx) < 1e-13*(1 + mag(x))) break;
+
+                if (mag(dx) < 1e-13*(1 + mag(x)))
+                {
+                    break;
+                }
             }
 
             const scalar sh = Foam::sinh(x);
@@ -135,7 +139,10 @@ int main(int argc, char *argv[])
     // Gap cells carry no micropores: pD, q, w and their derivatives stay 0
     for (label celli = 0; celli < mesh.nCells(); ++celli)
     {
-        if (maskE[celli] < 0.5) pD[celli] = 0;
+        if (maskE[celli] < 0.5)
+        {
+            pD[celli] = 0;
+        }
     }
 
     updateClosure();   // consistent initial state (q, w, pD)
@@ -165,8 +172,8 @@ int main(int argc, char *argv[])
         << " mol/m3" << endl;
     if (mag(EV.value()) < SMALL)
     {
-        Info<< "    EV = 0: discharge / short circuit (nothing is driven from a "
-            << "fresh, uncharged state)" << endl;
+        Info<< "    EV = 0: discharge / short circuit (nothing is driven "
+            << "from a fresh, uncharged state)" << endl;
     }
 
     Info<< "\nStarting time loop\n" << endl;
@@ -192,7 +199,9 @@ int main(int argc, char *argv[])
         label iter = 0;
         bool converged = false;
         scalar resid = GREAT;
-        scalar residC = 0, residP = 0, residE = 0;  // contributions, for the log
+
+        // Contributions to the residual, for the log
+        scalar residC = 0, residP = 0, residE = 0;
 
         for (; iter < nOuter; ++iter)
         {

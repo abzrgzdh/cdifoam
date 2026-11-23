@@ -1,3 +1,28 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+-------------------------------------------------------------------------------
+License
+    This file is part of OpenFOAM.
+
+    OpenFOAM is free software: you can redistribute it and/or modify it
+    under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    OpenFOAM is distributed in the hope that it will be useful, but WITHOUT
+    ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+    FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+    for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with OpenFOAM.  If not, see <http://www.gnu.org/licenses/>.
+
+\*---------------------------------------------------------------------------*/
+
 #include "cdiDiagnostics.H"
 #include "addToRunTimeSelectionTable.H"
 #include "volFields.H"
@@ -73,7 +98,10 @@ bool Foam::functionObjects::cdiDiagnostics::read(const dictionary& dict)
 
     eps_.setSize(mesh_.nCells());
     eps_ = 1.0;
-    for (const label celli : electrodeCells_) eps_[celli] = p_.Pma;
+    for (const label celli : electrodeCells_)
+    {
+        eps_[celli] = p_.Pma;
+    }
 
     if (Pstream::master())
     {
@@ -89,7 +117,11 @@ bool Foam::functionObjects::cdiDiagnostics::read(const dictionary& dict)
 
 void Foam::functionObjects::cdiDiagnostics::writeFileHeader(Ostream& os)
 {
-    writeHeader(os, "CDI diagnostics (per total electrode mass, both electrodes)");
+    writeHeader
+    (
+        os,
+        "CDI diagnostics (per total electrode mass, both electrodes)"
+    );
     writeCommented(os, "Time");
     writeTabbed(os, "c_out_flux/c0");
     writeTabbed(os, "c_out_area/c0");
@@ -164,7 +196,9 @@ bool Foam::functionObjects::cdiDiagnostics::initialise()
     }
 
     state(qPrev_, GammaVol_, GammaInv_, Sigma_);
-    GammaOut_ = GammaVol_ + GammaInv_;   // balance starts at zero (also after a restart)
+
+    // The balance starts at zero (also after a restart)
+    GammaOut_ = GammaVol_ + GammaInv_;
     I_ = 0;
     lastIndex_ = mesh_.time().timeIndex();
     return true;
@@ -191,7 +225,8 @@ void Foam::functionObjects::cdiDiagnostics::update()
     scalarField q;
     state(q, GammaVol_, GammaInv_, Sigma_);
 
-    // external current = -d/dt of the charge stored in the electrode (one half cell)
+    // External current = -d/dt of the charge stored in the electrode
+    // (one half cell)
     {
         const scalarField& V = mesh_.V();
         scalar dQ = 0;
