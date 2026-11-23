@@ -1,6 +1,8 @@
 #ifndef electrochemicalDimensions_H
 #define electrochemicalDimensions_H
 
+// TODO: Move to src/dimensions/
+
 #include "dimensionSet.H"
 
 // dimensionSet

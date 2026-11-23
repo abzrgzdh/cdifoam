@@ -162,6 +162,7 @@ dimensionedScalar CapSt
     electrochemicalProperties
 );
 
+// TODO: use the one defined in src/physicoChemicalConstants.H
 // Faraday Constant  [C/mol]
 const dimensionedScalar F
 (
@@ -184,6 +185,7 @@ const scalar c0
     = transportProperties.lookupOrDefault<scalar>("c0", 20);  // mol/m3
 const bool resetP = transportProperties.lookupOrDefault<bool>("resetP", false);
 
+// TODO: derive from solutionControl class (similar to simpleControl)
 const dictionary& cdiDict
     = mesh.solutionDict().subOrEmptyDict("CDI");
 const label nOuter
