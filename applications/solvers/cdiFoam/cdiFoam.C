@@ -62,6 +62,7 @@ Description
 \*---------------------------------------------------------------------------*/
 
 #include "fvCFD.H"
+#include "physicoChemicalConstants.H"
 #include "electrochemicalDimensions.H"
 
 int main(int argc, char *argv[])

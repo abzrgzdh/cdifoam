@@ -41,6 +41,7 @@ Description
 #include "fvMesh.H"
 #include "Time.H"
 #include "dimensionedScalar.H"
+#include "physicoChemicalConstants.H"
 
 namespace Foam
 {
@@ -58,7 +59,9 @@ struct cdiProperties
     scalar Mw = 74.55e-3;      // salt molar mass [kg/mol]
     scalar VT = 25.85e-3;      // thermal voltage [V]
     scalar Mu = 1.5;           // non-electrostatic adsorption parameter
-    scalar F = 96485;          // Faraday constant [C/mol]
+
+    // Faraday constant [C/mol] (OpenFOAM physicoChemical constants)
+    scalar F = constant::physicoChemical::F.value();
 
     void read(const fvMesh& mesh, const dictionary& fo)
     {

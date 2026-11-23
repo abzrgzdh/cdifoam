@@ -29,7 +29,10 @@ from pathlib import Path
 
 import numpy as np
 
-F = 96485.0  # C/mol
+# Faraday constant [C/mol]: the value of OpenFOAM v2606,
+# constant::physicoChemical::F = NA*e with the defaults of etc/controlDict
+# (NA = 6.022141793e23, e = 1.60218e-19), as used by cdiFoam
+F = 96485.5514
 
 
 # ---------------------------------------------------------------------------

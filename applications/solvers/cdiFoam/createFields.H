@@ -192,14 +192,8 @@ dimensionedScalar CapSt
     electrochemicalProperties
 );
 
-// TODO: use the one defined in src/physicoChemicalConstants.H
-// Faraday Constant  [C/mol]
-const dimensionedScalar F
-(
-    "F",
-    dimElectricCharge / dimMoles,
-    96485
-);
+// Faraday constant [C/mol] (OpenFOAM physicoChemical constants)
+const dimensionedScalar F(constant::physicoChemical::F);
 
 
 // ---------------------------------------------------------------------------
