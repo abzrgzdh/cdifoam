@@ -47,14 +47,20 @@ CDI
     andersonDepth  5;
 
     // Time step [s] as a function of time: (t deltaT) = "from t on use
-    // deltaT". tau = Le^2/De = 486.7 s, dt0 = 0.4228 s: dt0 up to t* = 2
-    // (974 s), 2 dt0 up to t* = 5 (2434 s), then 4 dt0. Remove the entry to
+    // deltaT". tau = Le^2/De = 486.7 s, dt0 = 0.4228 s. Charge (0 to
+    // 7010 s = 14.4 tau): dt0 up to t* = 2 (974 s), 2 dt0 up to t* = 5
+    // (2434 s), 4 dt0 afterwards. The discharge starts at 7010 s with the
+    // fast desorption transient, so the schedule starts again with dt0
+    // (the times are those of the charge plus 7010 s). Remove the entry to
     // use the constant deltaT of controlDict.
     deltaTSchedule
     (
         (0      0.4228)
         (974    0.8456)
         (2434   1.6912)
+        (7010   0.4228)
+        (7984   0.8456)
+        (9444   1.6912)
     );
 
     // Optional: print every outer iteration of these time steps
