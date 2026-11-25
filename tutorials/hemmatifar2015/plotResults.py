@@ -275,14 +275,33 @@ def main():
 
     scaleG = max(np.max(np.abs(d["gamma_vol"])), 1e-3)     # floor: roundoff is not an error
     berr = np.max(np.abs(d["balance"])) / scaleG
-    report("global salt balance", berr < 0.01,
-           f"max |Gamma_vol + Gamma_inv - Gamma_out| = {berr*100:.2f} % of the largest Gamma (limit 1 %)")
+    report("global salt balance", berr < 1e-4,
+           f"max |Gamma_vol + Gamma_inv - Gamma_out| = {berr*100:.4f} % of the largest Gamma (limit 0.01 %)")
+
+    # a single-point outlier of the current (beyond both neighbours by more
+    # than 30 %) means a diagnostic used a wrong time step, e.g. at a change
+    # of deltaTSchedule
+    tt, ii = d["t"], d["I"]
+    spikes = [
+        k for k in range(1, len(ii) - 1)
+        if (ii[k] - ii[k - 1]) * (ii[k] - ii[k + 1]) > 0
+        and abs(ii[k] - 0.5 * (ii[k - 1] + ii[k + 1])) > 0.3 * abs(0.5 * (ii[k - 1] + ii[k + 1]))
+    ]
+    report("current without single-step spikes", not spikes,
+           "none" if not spikes else
+           f"{len(spikes)} at t* = " + ", ".join(f"{tt[k] / p['tau']:.3f}" for k in spikes[:6]))
 
     nit, res = parse_logs(args.log) if args.log else (d["nIter"][~np.isnan(d["nIter"])], d["resid"][~np.isnan(d["resid"])])
     if len(nit):
-        hit = np.mean(nit >= 30) * 100
+        nOuter = 30                                      # default of cdiControl
+        fvs = case / "system/fvSolution"
+        if fvs.is_file():
+            m = re.search(r"^\s*nOuter\s+(\d+)\s*;", fvs.read_text(), re.M)
+            if m:
+                nOuter = int(m.group(1))
+        hit = np.mean(nit >= nOuter) * 100
         report("outer iterations", hit < 1.0,
-               f"max {int(nit.max())}, mean {nit.mean():.1f}; steps at the 30-iteration cap: {hit:.1f} %")
+               f"max {int(nit.max())}, mean {nit.mean():.1f}; steps at the {nOuter}-iteration cap: {hit:.1f} %")
     else:
         print("[ -- ] outer iterations: pass the solver log(s) with --log to check them")
 
