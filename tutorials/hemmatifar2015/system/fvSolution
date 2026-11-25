@@ -51,14 +51,16 @@ CDI
     // 7010 s = 14.4 tau): dt0 up to t* = 2 (974 s), 2 dt0 up to t* = 5
     // (2434 s), 4 dt0 afterwards. The discharge starts at 7010 s with the
     // fast desorption transient, so the schedule starts again with dt0
-    // (the times are those of the charge plus 7010 s). Remove the entry to
-    // use the constant deltaT of controlDict.
+    // (the times are those of the charge plus 7010 s). The entry at 7000 s
+    // is a few steps before the end of the charge so that the discharge
+    // starts with dt0 (4 dt0 steps would end the charge at 7009.2 s).
+    // Remove the entry to use the constant deltaT of controlDict.
     deltaTSchedule
     (
         (0      0.4228)
         (974    0.8456)
         (2434   1.6912)
-        (7010   0.4228)
+        (7000   0.4228)
         (7984   0.8456)
         (9444   1.6912)
     );

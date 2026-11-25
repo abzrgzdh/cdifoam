@@ -170,28 +170,40 @@ bool Foam::cdiControl::verbose() const
 
 bool Foam::cdiControl::loop()
 {
-    read();
-
-    outerIter_ = 0;
-    residual_ = GREAT;
-    converged_ = false;
-
     Time& runTime = const_cast<Time&>(mesh_.time());
 
-    if (!deltaTSchedule_.empty())
+    // Time::run() executes the function objects of the time step that has
+    // just finished (and re-reads modified dictionaries). They use the time
+    // step of that step, so the schedule may only be applied afterwards,
+    // the order of the setDeltaT.H of the standard solvers: run(), setDeltaT,
+    // then advance the time
+    const bool running = runTime.run();
+
+    if (running)
     {
-        const scalar dt = scheduledDeltaT(runTime.value());
+        read();
 
-        if (mag(dt - runTime.deltaTValue()) > 1e-12*dt)
+        outerIter_ = 0;
+        residual_ = GREAT;
+        converged_ = false;
+
+        if (!deltaTSchedule_.empty())
         {
-            Info<< "deltaT = " << dt << " s from t = " << runTime.value()
-                << " s" << nl << endl;
+            const scalar dt = scheduledDeltaT(runTime.value());
 
-            runTime.setDeltaT(dt, false);
+            if (mag(dt - runTime.deltaTValue()) > 1e-12*dt)
+            {
+                Info<< "deltaT = " << dt << " s from t = " << runTime.value()
+                    << " s" << nl << endl;
+
+                runTime.setDeltaT(dt, false);
+            }
         }
+
+        ++runTime;
     }
 
-    return runTime.loop();
+    return running;
 }
 
 

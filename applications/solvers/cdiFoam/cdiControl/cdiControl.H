@@ -206,7 +206,8 @@ public:
 
         // Evolution
 
-            //- Time loop: re-read the controls, apply the time-step
+            //- Time loop: run the function objects of the previous time
+            //  step, then re-read the controls, apply the time-step
             //  schedule, reset the outer iteration counter and advance the
             //  time
             virtual bool loop();
