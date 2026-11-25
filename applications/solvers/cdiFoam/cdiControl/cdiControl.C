@@ -46,6 +46,36 @@ bool Foam::cdiControl::read()
     outerTol_ = dict.getOrDefault<scalar>("outerTol", 1e-6);
     andersonDepth_ = dict.getOrDefault<label>("andersonDepth", 0);
     outerVerbose_ = dict.getOrDefault<labelList>("outerVerbose", labelList());
+    deltaTSchedule_ = dict.getOrDefault<List<Tuple2<scalar, scalar>>>
+    (
+        "deltaTSchedule",
+        List<Tuple2<scalar, scalar>>()
+    );
+
+    forAll(deltaTSchedule_, i)
+    {
+        if (deltaTSchedule_[i].second() <= 0)
+        {
+            FatalIOErrorInFunction(dict)
+                << "deltaTSchedule: the time step must be positive, not "
+                << deltaTSchedule_[i].second() << " at t = "
+                << deltaTSchedule_[i].first()
+                << exit(FatalIOError);
+        }
+
+        if
+        (
+            i > 0
+         && deltaTSchedule_[i].first() <= deltaTSchedule_[i - 1].first()
+        )
+        {
+            FatalIOErrorInFunction(dict)
+                << "deltaTSchedule: the times must increase, but "
+                << deltaTSchedule_[i].first() << " follows "
+                << deltaTSchedule_[i - 1].first()
+                << exit(FatalIOError);
+        }
+    }
 
     if (nOuter_ < 1)
     {
@@ -87,6 +117,7 @@ Foam::cdiControl::cdiControl(fvMesh& mesh, const word& dictName)
     outerTol_(1e-6),
     andersonDepth_(0),
     outerVerbose_(),
+    deltaTSchedule_(),
     outerIter_(0),
     residual_(GREAT),
     converged_(false)
@@ -102,11 +133,34 @@ Foam::cdiControl::cdiControl(fvMesh& mesh, const word& dictName)
         Info<< ", verbose time steps " << outerVerbose_;
     }
 
+    if (!deltaTSchedule_.empty())
+    {
+        Info<< ", deltaTSchedule " << deltaTSchedule_;
+    }
+
     Info<< nl << endl;
 }
 
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
+
+Foam::scalar Foam::cdiControl::scheduledDeltaT(const scalar t) const
+{
+    scalar dt = mesh_.time().deltaTValue();
+
+    forAll(deltaTSchedule_, i)
+    {
+        // Small tolerance: a step ending at a break point of the schedule
+        // up to rounding is taken to start there
+        if (deltaTSchedule_[i].first() <= t*(1 + 1e-9))
+        {
+            dt = deltaTSchedule_[i].second();
+        }
+    }
+
+    return dt;
+}
+
 
 bool Foam::cdiControl::verbose() const
 {
@@ -123,6 +177,19 @@ bool Foam::cdiControl::loop()
     converged_ = false;
 
     Time& runTime = const_cast<Time&>(mesh_.time());
+
+    if (!deltaTSchedule_.empty())
+    {
+        const scalar dt = scheduledDeltaT(runTime.value());
+
+        if (mag(dt - runTime.deltaTValue()) > 1e-12*dt)
+        {
+            Info<< "deltaT = " << dt << " s from t = " << runTime.value()
+                << " s" << nl << endl;
+
+            runTime.setDeltaT(dt, false);
+        }
+    }
 
     return runTime.loop();
 }

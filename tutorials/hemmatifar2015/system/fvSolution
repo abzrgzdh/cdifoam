@@ -38,13 +38,24 @@ solvers
 // No under-relaxation, no residualControl, no SIMPLE dictionary.
 CDI
 {
-    nOuter      30;      // max outer iterations per time step
-    outerTol    1e-6;    // max change of c/c0 and p/VT between two outer iterations
+    nOuter      50;      // max outer iterations per time step
+    outerTol    1e-4;    // max change of c/c0 and p/VT between two outer iterations
 
     // Anderson acceleration of the outer iteration: number of previous outer
     // iterations used to extrapolate p and c (0 = off). The plain iteration
     // converges linearly with a factor that tends to 1 (0.97 at t* = 0.6)
     andersonDepth  5;
+
+    // Time step [s] as a function of time: (t deltaT) = "from t on use
+    // deltaT". tau = Le^2/De = 486.7 s, dt0 = 0.4228 s: dt0 up to t* = 2
+    // (974 s), 2 dt0 up to t* = 5 (2434 s), then 4 dt0. Remove the entry to
+    // use the constant deltaT of controlDict.
+    deltaTSchedule
+    (
+        (0      0.4228)
+        (974    0.8456)
+        (2434   1.6912)
+    );
 
     // Optional: print every outer iteration of these time steps
     // (residuals, signed changes, minimum c) to see how the loop converges

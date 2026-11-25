@@ -44,6 +44,10 @@ Description
         outerVerbose    (1 5 20 100);   // optional: time-step indices of
                                         // which every outer iteration is
                                         // printed to the log
+
+        // optional: piecewise constant time step, (t deltaT) = "from the
+        // time t [s] on use deltaT [s]"; replaces deltaT of controlDict
+        deltaTSchedule  ((0 0.4228) (974 0.8456) (2434 1.6912));
     }
     \endverbatim
 
@@ -71,6 +75,7 @@ SourceFiles
 #define cdiControl_H
 
 #include "solutionControl.H"
+#include "Tuple2.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -99,6 +104,9 @@ class cdiControl
         //- Time-step indices with a verbose outer iteration log
         labelList outerVerbose_;
 
+        //- Optional time-step schedule: (t, deltaT) = from t on use deltaT
+        List<Tuple2<scalar, scalar>> deltaTSchedule_;
+
         //- Outer iterations done in the current time step
         label outerIter_;
 
@@ -110,6 +118,10 @@ class cdiControl
 
 
     // Private Member Functions
+
+        //- Time step the schedule prescribes for a step starting at time t
+        //  (the current time step if the schedule starts later)
+        scalar scheduledDeltaT(const scalar t) const;
 
         //- No copy construct
         cdiControl(const cdiControl&) = delete;
@@ -194,8 +206,9 @@ public:
 
         // Evolution
 
-            //- Time loop: re-read the controls, reset the outer iteration
-            //  counter and advance the time
+            //- Time loop: re-read the controls, apply the time-step
+            //  schedule, reset the outer iteration counter and advance the
+            //  time
             virtual bool loop();
 
             //- Outer loop of the current time step: true while another

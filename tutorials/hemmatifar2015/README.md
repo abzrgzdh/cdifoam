@@ -23,9 +23,11 @@ Settings worth knowing:
 - `constant/transportProperties`: `Rc` (0 = ideal source; paper: 4.7 ohm - set it for the comparison with Fig. 4), `resetP`, geometry/mass for diagnostics.
 - `system/fvSolution`: `CDI { nOuter outerTol andersonDepth }` (depth 0
   switches the Anderson acceleration of the outer iteration off) and, optionally,
-  `outerVerbose (<time-step indices>)` to log every outer iteration of those
-  steps. The step log line ends with the wall-clock time and `converged = 0/1`
-  (`0`: the loop stopped at `nOuter` above `outerTol`).
+  `deltaTSchedule ((t dt) ...)` (piecewise constant time step, replaces
+  `deltaT` of `controlDict`) and `outerVerbose (<time-step indices>)` to log
+  every outer iteration of those steps. The step log line ends with the
+  wall-clock time and `converged = 0/1` (`0`: the loop stopped at `nOuter`
+  above `outerTol`).
 
 Output (function objects of `libcdiFunctionObjects`, called from `system/controlDict`, parameters in `system/cdiDiagnostics` and `system/cdiFields`):
 - `postProcessing/cdiDiagnostics/<startTime>/cdiDiagnostics.dat`: time, c_out/c0 (flux weighted and area averaged), Gamma_vol, Gamma_out, Gamma_inv [mg/g], Sigma [C/g], I [A], balance [mg/g].
