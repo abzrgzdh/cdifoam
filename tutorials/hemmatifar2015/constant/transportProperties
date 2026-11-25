@@ -36,7 +36,7 @@ resetP          true;
 
 // External series resistance [ohm]. 0 = ideal voltage source.
 // Hemmatifar et al. (2015), Table 1: 4.7
-Rc              0;
+Rc              4.7;
 
 W               0.02;       // electrode width [m] (into the page)
 thickness       2e-4;       // z-extent of the 2D mesh [m] (blockMeshDict: +-0.1 mm)

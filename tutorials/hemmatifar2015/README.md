@@ -20,7 +20,7 @@ no region fields are needed.
 
 Settings worth knowing:
 - `system/myvars.h`: mesh density (`no_x_inlet_outlet`), Courant number `co` (implicit solver; 5-20).
-- `constant/transportProperties`: `Rc` (0 = ideal source; paper: 4.7 ohm - set it for the comparison with Fig. 4), `resetP`, geometry/mass for diagnostics.
+- `constant/transportProperties`: `Rc` (default 4.7 ohm, Table 1 of the paper, for the comparison with Fig. 4; 0 = ideal voltage source), `resetP`, geometry/mass for diagnostics.
 - `system/fvSolution`: `CDI { nOuter outerTol andersonDepth }` (depth 0
   switches the Anderson acceleration of the outer iteration off) and, optionally,
   `deltaTSchedule ((t dt) ...)` (piecewise constant time step, replaces

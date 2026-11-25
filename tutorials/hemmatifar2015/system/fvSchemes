@@ -38,6 +38,9 @@ laplacianSchemes
     // keeps the gap/electrode interface flux conservative
     laplacian(Deff,c)   Gauss harmonic corrected;
     laplacian(sigma,p)  Gauss harmonic corrected;
+
+    // Sensitivity dp/dphiE of the external circuit; only solved for Rc > 0
+    laplacian(sigma,s)  Gauss harmonic corrected;
 }
 
 interpolationSchemes
