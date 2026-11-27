@@ -279,14 +279,20 @@ def main():
            f"max |Gamma_vol + Gamma_inv - Gamma_out| = {berr*100:.4f} % of the largest Gamma (limit 0.01 %)")
 
     # a single-point outlier of the current (beyond both neighbours by more
-    # than 30 %) means a diagnostic used a wrong time step, e.g. at a change
-    # of deltaTSchedule
+    # than 30 %, the neighbours agreeing with each other) means that a
+    # diagnostic used a wrong time step, e.g. at a change of deltaTSchedule.
+    # A one-step peak whose neighbours differ, such as the onset of the
+    # discharge, is physical
     tt, ii = d["t"], d["I"]
-    spikes = [
-        k for k in range(1, len(ii) - 1)
-        if (ii[k] - ii[k - 1]) * (ii[k] - ii[k + 1]) > 0
-        and abs(ii[k] - 0.5 * (ii[k - 1] + ii[k + 1])) > 0.3 * abs(0.5 * (ii[k - 1] + ii[k + 1]))
-    ]
+    spikes = []
+    for k in range(1, len(ii) - 1):
+        nb = 0.5 * (ii[k - 1] + ii[k + 1])
+        if (
+            (ii[k] - ii[k - 1]) * (ii[k] - ii[k + 1]) > 0
+            and abs(ii[k - 1] - ii[k + 1]) < 0.3 * abs(nb)
+            and abs(ii[k] - nb) > 0.3 * abs(nb)
+        ):
+            spikes.append(k)
     report("current without single-step spikes", not spikes,
            "none" if not spikes else
            f"{len(spikes)} at t* = " + ", ".join(f"{tt[k] / p['tau']:.3f}" for k in spikes[:6]))

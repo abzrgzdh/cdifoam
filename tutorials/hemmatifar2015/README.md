@@ -46,9 +46,16 @@ Outer iterations and residuals per step are in the solver log (`outer iters = N,
 ./plotResults.py --ref fig4_1V.csv # overlay digitised paper data: columns t_star,c_over_c0
 ```
 
-The script prints PASS/FAIL for: finite values, global salt balance, outer-iteration count, and the end of
+The script prints PASS/FAIL for: finite values, global salt balance, single-step spikes of the current
+(a diagnostic used a wrong time step), outer-iteration count, and the end of
 the charge against the closed-form equilibrium (Hemmatifar Eqs. 18-20: for EV = 0.5 V `dphi_D = 53 mV`, `Gamma = 11.5 mg/g`, `Sigma = 19.2 C/g`, charge efficiency `tanh(x/2) = 0.775`).
 Then repeat with `co` = 5 and 20 (time step) and `no_x_inlet_outlet` 300/450/600 (mesh).
+
+Known behaviour with the default `outerTol 1e-4`: late in the charge, when the current has fallen below
+about 1e-4 A, it shows small steps (3 to 15 %) at the time steps where the outer-iteration count drops
+(the diagnostic current is a difference of the stored charge, so a convergence error of 1e-5 shows up in
+it). `Gamma`, `Sigma`, the concentrations and the salt balance are not affected. Use `outerTol 1e-6` with
+`nOuter 100` for a smooth current (slower).
 
 ### Profiles (Hemmatifar SI, Figs. S2, S4, S6)
 
