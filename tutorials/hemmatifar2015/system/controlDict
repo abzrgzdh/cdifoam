@@ -28,14 +28,15 @@ endTime             7010;
 
 deltaT              $ts; // 0.0285;
 
-// Fields are written only at the end of each stage (cdiFoam writes endTime itself; needed
-// to restart the discharge). Profiles and integral diagnostics come from function objects.
-writeControl        timeStep;
-writeInterval       1000000000;
+// Checkpoints for ./Allrun -resume: a time directory every 30 min of WALL-CLOCK time, the
+// two latest are kept. cdiFoam also writes endTime itself (needed to start the discharge).
+// Profiles and integral diagnostics come from function objects with their own controls.
+writeControl        clockTime;
+writeInterval       1800;
 // writeControl        timeStep;                      // original: a time directory every ~30 s
 // writeInterval       #calc "std::floor(30 / $ts)";
 
-purgeWrite          0;
+purgeWrite          2;
 writeFormat         ascii;
 writePrecision      12;
 writeCompression    off;
