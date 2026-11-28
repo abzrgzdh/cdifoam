@@ -138,26 +138,44 @@ def load(path):
     if names is None:
         sys.exit(f"{path}: expected 9 or 12 columns, found {data.shape[1]}")
 
+    # Every file after the first is a separate process run against the same
+    # postProcessing/cdiDiagnostics tree: either a new stage (EV changes,
+    # e.g. the start of the discharge) or, now that ./Allrun -resume exists,
+    # a run resumed from a checkpoint after an interruption, which does not
+    # change EV. Both kinds reset GammaOut_ to 0 in the new process (it is a
+    # plain scalar, not checkpointed), which is what go_offset corrects for
+    # display; I is computed from the checkpointed q, p fields and is
+    # continuous across either kind, so restarts (plural, every such
+    # boundary) is used only to keep the spike check below from flagging
+    # these rows, however many of them there are. restart/first_end/
+    # go_offset (singular) still refer to the first boundary only, as
+    # before, for t_charge's default and the Gamma_out display offset.
     restart = None
     first_end = None                            # last row of the first run before the restart
     go_offset = 0.0                             # Gamma_out of the first run at the restart time
-    back = np.where(np.diff(data[:, 0]) <= 0)[0]
-    if len(back):                               # overlapping times: a restarted run
-        restart = data[back[0] + 1, 0]
-        first = data[: back[0] + 1]
-        before = first[first[:, 0] <= restart]
-        first_end = {n: before[-1, i] for i, n in enumerate(names)}
-        go_offset = float(np.interp(restart, first[:, 0], first[:, 4]))
-    elif len(starts) > 1:                       # one directory per stage
-        restart = starts[1]
-        before = data[data[:, 0] <= restart]
-        first_end = {n: before[-1, i] for i, n in enumerate(names)}
+    restarts = []                                # first row of every block after the first
+    seg = blocks[0]                              # the block(s) read so far, trimmed of overlap
+    for blk in blocks[1:]:
+        t0 = blk[0, 0]
+        overlap = seg[:, 0] >= t0                # startFrom latestTime repeated some rows
+        seg_before = seg[~overlap] if overlap.any() else seg
+        base = (
+            float(np.interp(t0, seg[:, 0], seg[:, 4])) if overlap.any()
+            else float(seg[-1, 4])
+        )
+        restarts.append(t0)
+        if restart is None:
+            restart = t0
+            first_end = {n: seg_before[-1, i] for i, n in enumerate(names)}
+            go_offset = base
+        seg = blk
     _, idx = np.unique(data[::-1, 0], return_index=True)
     data = data[::-1][idx]
     out = {n: data[:, i] for i, n in enumerate(names)}
     for n in ("phiE", "nIter", "resid"):        # not written by the function object
         out.setdefault(n, np.full(len(data), np.nan))
     out["restart"] = restart
+    out["restarts"] = restarts
     out["first_end"] = first_end
     out["go_offset"] = go_offset
     return out
@@ -280,15 +298,16 @@ def main():
 
     # a single-point outlier of the current (beyond both neighbours by more
     # than 30 %) means that a diagnostic used a wrong time step, e.g. at a
-    # change of deltaTSchedule. The one row where a new stage starts (an
-    # applied-voltage step, e.g. the onset of the discharge) is excluded: the
-    # current there genuinely jumps and only then decays, which looks the
-    # same as the artifact from a single comparison of neighbours, but is
-    # physical; d["restart"] (set by load()) names that row exactly
-    tt, ii, restart = d["t"], d["I"], d["restart"]
+    # change of deltaTSchedule. Every row where a new process run starts
+    # (d["restarts"], set by load(); a new stage such as the onset of the
+    # discharge, or a run resumed with ./Allrun -resume) is excluded: I is
+    # expected to jump there (a stage change) or stay smooth (a mere
+    # resume), but never to look like a single-step artifact one way or the
+    # other, so neither kind should be flagged by this check
+    tt, ii, restarts = d["t"], d["I"], d["restarts"]
     spikes = []
     for k in range(1, len(ii) - 1):
-        if restart is not None and abs(tt[k] - restart) < 1e-6 * max(abs(restart), 1):
+        if any(abs(tt[k] - r) < 1e-6 * max(abs(r), 1) for r in restarts):
             continue
         nb = 0.5 * (ii[k - 1] + ii[k + 1])
         if (
