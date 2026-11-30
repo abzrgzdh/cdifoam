@@ -1,7 +1,7 @@
 # hemmatifar2015
 
 Flow-between CDI cell of Hemmatifar, Stadermann & Santiago, J. Phys. Chem. C 119 (2015) 24681:
-100 x 20 mm electrodes (0.68 mm thick), 0.8 mm gap, 20 mM KCl, 0.42 mL/min, 1 V (EV = 0.5 V on the modelled half cell).
+100 x 20 mm electrodes (0.68 mm thick), 0.8 mm gap, 20 mM KCl, 0.42 mL/min, 1 V (VE = 0.5 V on the modelled half cell).
 Table 1 of the paper is in `constant/`.
 
 ```
@@ -13,14 +13,14 @@ Table 1 of the paper is in `constant/`.
 Single steps: `Allrun.pre` (mesh), `Allrun.init` (fields).
 
 `EV_CHARGE` sets the charge potential (default 0.5 V, i.e. 1 V cell voltage).
-`Allrun` writes `EV` to `constant/electrochemicalProperties` for each stage and never reads it back; the charge value is restored on exit.
+`Allrun` writes `VE` to `constant/electrochemicalProperties` for each stage and never reads it back; the charge value is restored on exit.
 
 Regions are cellZones created in `blockMeshDict` (`gap`, `electrode`);
 no region fields are needed.
 
 Settings worth knowing:
 - `system/myvars.h`: mesh density (`no_x_inlet_outlet`), Courant number `co` (implicit solver; 5-20).
-- `constant/transportProperties`: `Rc` (default 4.7 ohm, Table 1 of the paper, for the comparison with Fig. 4; 0 = ideal voltage source), `resetP`, geometry/mass for diagnostics.
+- `constant/transportProperties`: `Rc` (default 4.7 ohm, Table 1 of the paper, for the comparison with Fig. 4; 0 = ideal voltage source), `resetV`, geometry/mass for diagnostics.
 - `system/fvSolution`: `CDI { nOuter outerTol andersonDepth }` (depth 0
   switches the Anderson acceleration of the outer iteration off) and, optionally,
   `deltaTSchedule ((t dt) ...)` (piecewise constant time step, replaces
@@ -48,7 +48,7 @@ Outer iterations and residuals per step are in the solver log (`outer iters = N,
 
 The script prints PASS/FAIL for: finite values, global salt balance, single-step spikes of the current
 (a diagnostic used a wrong time step), outer-iteration count, and the end of
-the charge against the closed-form equilibrium (Hemmatifar Eqs. 18-20: for EV = 0.5 V `dphi_D = 53 mV`, `Gamma = 11.5 mg/g`, `Sigma = 19.2 C/g`, charge efficiency `tanh(x/2) = 0.775`).
+the charge against the closed-form equilibrium (Hemmatifar Eqs. 18-20: for VE = 0.5 V `dphi_D = 53 mV`, `Gamma = 11.5 mg/g`, `Sigma = 19.2 C/g`, charge efficiency `tanh(x/2) = 0.775`).
 Then repeat with `co` = 5 and 20 (time step) and `no_x_inlet_outlet` 300/450/600 (mesh).
 
 Known behaviour with the default `outerTol 1e-4`: late in the charge, when the current has fallen below
@@ -66,20 +66,20 @@ it). `Gamma`, `Sigma`, the concentrations and the salt balance are not affected.
 Checked values (20 mM, 1 V): macropore starvation `c/c0 ~ 1e-3` at t* ~ 1; near-interface micropore counterion concentration ~30 at t* ~ 1 and 35 at equilibrium;
 near-collector state pinned at `cm/c0 ~ 10` and `phi ~ 7 V_T` for t* = 1 ... 4;
 macropore potential back to zero by t* ~ 8.
-The profiles across the cell at x = L/2 are sampled during the run by the function object `sampleMidline` every 30 s of simulated time (`system/sampleMidline`, after `cdiFields`, which provides `cmCounter = c e^mu exp(dphi_D/V_T)`, valid for EV > 0), also in parallel runs, into `postProcessing/sampleMidline/<time>/` (columns are named in the file name and sorted alphabetically, e.g. `midLine_c_cmCounter_p_pD.xy`).
+The profiles across the cell at x = L/2 are sampled during the run by the function object `sampleMidline` every 30 s of simulated time (`system/sampleMidline`, after `cdiFields`, which provides `cmCounter = c e^mu exp(dphi_D/V_T)`, valid for VE > 0), also in parallel runs, into `postProcessing/sampleMidline/<time>/` (columns are named in the file name and sorted alphabetically, e.g. `midLine_V_VD_c_cmCounter.xy`).
 The sampling line must not lie on a processor boundary (`x = 62.51 mm` instead of 62.5 mm for a 4-way split).
 Plots use the paper's sign of phi (negative while charging) and the paper's times (discharge: 14 + time after the short circuit); `y_refine 2` in `system/myvars.h` refines the cells in y only.
 
 ### Writing and speed
 
-Fields are written only at the end of each stage (`writeInterval 1000000000` in `controlDict`;
-the original `std::floor(30 / $ts)` is kept as a comment);
-cdiFoam writes the end time itself, which the discharge restart needs.
+A time directory is written every 30 min of wall-clock time for `./Allrun -resume` (`writeControl
+clockTime`, `purgeWrite 2` in `controlDict`; the original `writeControl timeStep` is kept as a
+comment); cdiFoam writes the end time itself, which the discharge restart needs.
 Profiles (`sampleMidline`) and the integral diagnostics (`cdiDiagnostics`) are independent of that.
 `Allrun.pre` runs `renumberMesh -overwrite` after `blockMesh`, i.e. before any decomposition.
 
 ### External resistor (`Rc > 0`)
 
-`V_cell = V_ext - I Rc` is solved inside the outer iteration by a Newton step on the electrode potential with the sensitivity of the linearised p equation.
+`V_cell = V_ext - I Rc` is solved inside the outer iteration by a Newton step on the electrode potential with the sensitivity of the linearised V equation.
 Sanity values for `Rc = 4.7 ohm`, 1 V: right after the start `phiE` is about 0.1-0.3 V (not 0.5) and the current at most about 1 V / (Rc + gap resistance) = 0.15 A.
 The solver log prints `phiE` and `I` per time step.

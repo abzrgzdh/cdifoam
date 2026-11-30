@@ -1,6 +1,6 @@
 /*--------------------------------*- C++ -*----------------------------------*\
   cdiFields function object (src/functionObjects/cdiFunctionObjects).
-  cmCounter = c exp(Mu) exp(pD/VT) [mol/m3] (electrode only, EV > 0), kept in the
+  cmCounter = c exp(Mu) exp(VD/VT) [mol/m3] (electrode only, VE > 0), kept in the
   registry so that sampleMidline can sample it (writeField true also writes it).
 \*---------------------------------------------------------------------------*/
 

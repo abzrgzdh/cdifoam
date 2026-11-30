@@ -25,7 +25,7 @@ solvers
         relTol          0;
     }
 
-    p
+    V
     {
         solver          PCG;
         preconditioner  DIC;
@@ -39,10 +39,10 @@ solvers
 CDI
 {
     nOuter      50;      // max outer iterations per time step
-    outerTol    1e-4;    // max change of c/c0 and p/VT between two outer iterations
+    outerTol    1e-4;    // max change of c/c0 and V/VT between two outer iterations
 
     // Anderson acceleration of the outer iteration: number of previous outer
-    // iterations used to extrapolate p and c (0 = off). The plain iteration
+    // iterations used to extrapolate V and c (0 = off). The plain iteration
     // converges linearly with a factor that tends to 1 (0.97 at t* = 0.6)
     andersonDepth  5;
 

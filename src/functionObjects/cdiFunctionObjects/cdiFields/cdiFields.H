@@ -31,7 +31,7 @@ Description
     Writes derived fields of a cdiFoam run:
 
         cmCounter   counterion concentration in the micropores
-                    c e^mu exp(pD/VT)  [mol/m3]  (electrode only; EV > 0)
+                    c e^mu exp(VD/VT)  [mol/m3]  (electrode only; VE > 0)
 
     Normalised by c0 this is the quantity of Hemmatifar SI Fig. S4. The field
     is registered, so list this function object before any function object
@@ -86,7 +86,7 @@ class cdiFields
 
     // Private Member Functions
 
-        //- Recompute cmCounter from c and pD
+        //- Recompute cmCounter from c and VD
         void update();
 
 

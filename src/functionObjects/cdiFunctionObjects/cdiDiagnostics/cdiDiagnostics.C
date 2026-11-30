@@ -146,7 +146,7 @@ void Foam::functionObjects::cdiDiagnostics::state
 ) const
 {
     const volScalarField& c = lookupObject<volScalarField>("c");
-    const volScalarField& pD = lookupObject<volScalarField>("pD");
+    const volScalarField& VD = lookupObject<volScalarField>("VD");
 
     const scalar eMu = Foam::exp(p_.Mu);
     const scalar w0 = p_.c0*eMu;
@@ -160,7 +160,7 @@ void Foam::functionObjects::cdiDiagnostics::state
     for (const label i : electrodeCells_)
     {
         const scalar ci = max(c[i], cMin);
-        const scalar x = pD[i]/p_.VT;
+        const scalar x = VD[i]/p_.VT;
         const scalar area = V[i]/p_.thickness;
 
         q[i] = -ci*eMu*Foam::sinh(x);
@@ -190,7 +190,7 @@ void Foam::functionObjects::cdiDiagnostics::state
 
 bool Foam::functionObjects::cdiDiagnostics::initialise()
 {
-    if (!foundObject<volScalarField>("c") || !foundObject<volScalarField>("pD"))
+    if (!foundObject<volScalarField>("c") || !foundObject<volScalarField>("VD"))
     {
         return false;       // retry on the first update
     }

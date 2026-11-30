@@ -19,11 +19,11 @@ Per cell of the top half of the cell (symmetry plane at `y = 0`):
 | field | meaning |
 |-------|---------|
 | `c`   | salt concentration in the gap and electrode macropores [mol/m3] |
-| `p`   | ionic potential of the solution [V] |
-| `pD`  | Donnan potential drop of the micropores [V] (algebraic closure, in the electrode only) |
+| `V`   | ionic potential of the solution [V] |
+| `VD`  | Donnan potential drop of the micropores [V] (algebraic closure, in the electrode only) |
 
-- Micropore closure: `phi_e - p = dphi_D + (2F/C_m) c e^mu sinh(dphi_D/V_T)`; stored charge `q = -c e^mu sinh(dphi_D/V_T)`, stored salt `w = c e^mu cosh(dphi_D/V_T)`.
-- Charge balance `div(p_M De c grad p) = V_T p_m dq/dt`, salt balance `eps dc/dt + div(u c) - div(Deff grad c) = -p_m dw/dt` (porosity-weighted, conservative gap/electrode interface).
+- Micropore closure: `phi_e - V = dphi_D + (2F/C_m) c e^mu sinh(dphi_D/V_T)`; stored charge `q = -c e^mu sinh(dphi_D/V_T)`, stored salt `w = c e^mu cosh(dphi_D/V_T)`.
+- Charge balance `div(p_M De c grad V) = V_T p_m dq/dt`, salt balance `eps dc/dt + div(u c) - div(Deff grad c) = -p_m dw/dt` (porosity-weighted, conservative gap/electrode interface).
 - Time stepping: fully coupled outer iteration per time step, no under-relaxation (see `CDI` in `fvSolution`).
 - Optional external resistor `Rc` (`V_cell = V_ext - I Rc`).
 
@@ -68,7 +68,7 @@ Allwmake
 
 ## Equilibrium check values (Hemmatifar Eqs. 18-20, 20 mM KCl, `Rc` irrelevant)
 
-| EV [V] | V_cell [V] | Gamma_eq [mg/g] | Sigma_eq [C/g] |
+| VE [V] | V_cell [V] | Gamma_eq [mg/g] | Sigma_eq [C/g] |
 |--------|------------|-----------------|----------------|
 | 0.4    | 0.8        | about 8.4       | -              |
 | 0.5    | 1.0        | about 11.5      | about 19       |

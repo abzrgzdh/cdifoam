@@ -1,6 +1,6 @@
 # Digitised from Hemmatifar, Stadermann & Santiago, J. Phys. Chem. C 119 (2015) 24681, Figure 4a (experiments).
 # Normalised effluent concentration <c_out>/c0 vs t* = t De/Le^2 (tau = 486.7 s); 20 mM KCl, 0.42 mL/min.
-# Charge at V_ext for t* < 14.4 (EV = V_ext/2), discharge (0 V) afterwards.
+# Charge at V_ext for t* < 14.4 (VE = V_ext/2), discharge (0 V) afterwards.
 # Source: 1200 ppi bitmap in the PDF, axes calibrated on the tick marks; curve centres traced
 # column by column. Uncertainty about +-0.004 in c_out/c0 and +-0.015 in t*. Experiments: t* = 2.5-5.1 is interpolated (the annotation arrow hides the curves).
 t_star,V0.4,V0.6,V0.8,V1.0

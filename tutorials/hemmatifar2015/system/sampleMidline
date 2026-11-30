@@ -19,7 +19,7 @@ writeInterval   30;
 interpolationScheme cellPoint;
 setFormat       raw;
 
-fields          (c p pD cmCounter);
+fields          (c V VD cmCounter);
 
 sets
 (

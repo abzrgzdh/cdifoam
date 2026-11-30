@@ -9,7 +9,7 @@ export FOAM_LD_LIBRARY_PATH="/opt/scotch/lib${FOAM_LD_LIBRARY_PATH:+:$FOAM_LD_LI
 # Explicitly prepend Scotch in case it already contains other paths.
 export DYLD_LIBRARY_PATH="/opt/scotch/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 #------------------------------------------------------------------------------
-# Charge (adsorption) followed by discharge (desorption, EV = 0).
+# Charge (adsorption) followed by discharge (desorption, VE = 0).
 #
 #   ./Allrun              serial
 #   ./Allrun -parallel    decomposed (system/decomposeParDict)
@@ -84,7 +84,7 @@ runCDI()
     fi
 }
 
-# Electrode potential EV = V_cell/2 [V] of the two stages. Allrun only WRITES it
+# Electrode potential VE = V_cell/2 [V] of the two stages. Allrun only WRITES it
 # to constant/electrochemicalProperties (it is never read back from there, so an
 # interrupted earlier run cannot leave a wrong value behind). The charge value is
 # restored on exit.
@@ -92,7 +92,7 @@ runCDI()
 EV_CHARGE=${EV_CHARGE:-0.5}
 EV_DISCHARGE=0
 
-trap 'setEntry constant/electrochemicalProperties EV "$EV_CHARGE"' EXIT
+trap 'setEntry constant/electrochemicalProperties VE "$EV_CHARGE"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
@@ -116,21 +116,21 @@ dischargeDone=$(reached "$tStart" "$T_DISCHARGE")
 
 if [ "$chargeDone" -eq 0 ]
 then
-    echo "Stage 1 (charge): EV = $EV_CHARGE V, endTime = $T_CHARGE s"
-    setEntry constant/electrochemicalProperties EV "$EV_CHARGE"
+    echo "Stage 1 (charge): VE = $EV_CHARGE V, endTime = $T_CHARGE s"
+    setEntry constant/electrochemicalProperties VE "$EV_CHARGE"
     setEntry system/controlDict endTime "$T_CHARGE"
     $resume && keepLog adsorption
     runCDI adsorption
 fi
 
 #------------------------------------------------------------------------------
-# Stage 2: discharge (short circuit). cdiFoam rebuilds p from pD and c at
-# start-up (resetP), so only EV and endTime change.
+# Stage 2: discharge (short circuit). cdiFoam rebuilds V from VD and c at
+# start-up (resetV), so only VE and endTime change.
 
 if [ "$dischargeDone" -eq 0 ]
 then
-    echo "Stage 2 (discharge): EV = $EV_DISCHARGE V, endTime = $T_DISCHARGE s"
-    setEntry constant/electrochemicalProperties EV "$EV_DISCHARGE"
+    echo "Stage 2 (discharge): VE = $EV_DISCHARGE V, endTime = $T_DISCHARGE s"
+    setEntry constant/electrochemicalProperties VE "$EV_DISCHARGE"
     setEntry system/controlDict endTime "$T_DISCHARGE"
 
     # The discharge starts from the end of the charge. Not needed again when a

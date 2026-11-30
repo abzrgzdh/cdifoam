@@ -36,7 +36,7 @@ Description
     CDI
     {
         nOuter          30;     // max outer iterations per time step
-        outerTol        1e-6;   // max change of c/c0 and p/VT between two
+        outerTol        1e-6;   // max change of c/c0 and V/VT between two
                                 // outer iterations
         andersonDepth   5;      // Anderson acceleration of the outer
                                 // iteration: number of previous iterations

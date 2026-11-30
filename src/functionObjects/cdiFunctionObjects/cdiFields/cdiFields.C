@@ -107,7 +107,7 @@ bool Foam::functionObjects::cdiFields::read(const dictionary& dict)
 void Foam::functionObjects::cdiFields::update()
 {
     const volScalarField& c = lookupObject<volScalarField>("c");
-    const volScalarField& pD = lookupObject<volScalarField>("pD");
+    const volScalarField& VD = lookupObject<volScalarField>("VD");
 
     volScalarField& cm = cmPtr_.ref();
 
@@ -115,7 +115,7 @@ void Foam::functionObjects::cdiFields::update()
 
     for (const label i : electrodeCells_)
     {
-        cm[i] = c[i]*eMu*Foam::exp(pD[i]/p_.VT);
+        cm[i] = c[i]*eMu*Foam::exp(VD[i]/p_.VT);
     }
     cm.correctBoundaryConditions();
 }

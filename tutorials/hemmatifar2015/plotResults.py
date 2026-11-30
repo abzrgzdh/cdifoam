@@ -13,7 +13,7 @@ closed-form equilibrium of Hemmatifar et al. (2015), Eqs. 18-20.
     ./plotResults.py --ref reference/hemmatifar2015_fig4_experiment.csv --ref reference/hemmatifar2015_fig4_model.csv
 
 A reference CSV has the columns t_star,V0.4,V0.6,V0.8,V1.0 (or just t_star,c_over_c0);
-the column for V_cell = 2*EV is used unless --ref-col names another one.
+the column for V_cell = 2*VE is used unless --ref-col names another one.
 
 Columns of cdiDiagnostics.dat:
     time  c_out_flux/c0  c_out_area/c0  Gamma_vol  Gamma_out  Gamma_inv
@@ -56,9 +56,9 @@ def case_parameters(case, args):
     ec = Path(case) / "constant/electrochemicalProperties"
     tp = Path(case) / "constant/transportProperties"
     p = dict(
-        EV=read_entry(ec, "EV", 0.5),
+        VE=read_entry(ec, "VE", 0.5),
         VT=read_entry(ec, "VT", 25.85e-3),
-        Cm=read_entry(ec, "CapSt", 150e6),
+        Cm=read_entry(ec, "Cm", 150e6),
         mu=read_entry(ec, "Mu", 1.5),
         De=read_entry(tp, "De", 0.95e-9),
         pm=read_entry(tp, "Pmi", 0.3),
@@ -71,7 +71,7 @@ def case_parameters(case, args):
         Le=0.68e-3,
         L=0.1,
     )
-    for k in ("EV", "Le", "L"):
+    for k in ("VE", "Le", "L"):
         v = getattr(args, k)
         if v is not None:
             p[k] = v
@@ -79,10 +79,10 @@ def case_parameters(case, args):
     return p
 
 
-def donnan_equilibrium(p, EV):
-    """Hemmatifar Eq. 18: EV/VT = x + beta c0 sinh(x), x = dphi_D/VT."""
+def donnan_equilibrium(p, VE):
+    """Hemmatifar Eq. 18: VE/VT = x + beta c0 sinh(x), x = dphi_D/VT."""
     beta = 2 * F * np.exp(p["mu"]) / (p["Cm"] * p["VT"])
-    target = EV / p["VT"]
+    target = VE / p["VT"]
     lo, hi = 0.0, target + 1.0
     for _ in range(200):
         mid = 0.5 * (lo + hi)
@@ -139,10 +139,10 @@ def load(path):
         sys.exit(f"{path}: expected 9 or 12 columns, found {data.shape[1]}")
 
     # Every file after the first is a separate process run against the same
-    # postProcessing/cdiDiagnostics tree: either a new stage (EV changes,
+    # postProcessing/cdiDiagnostics tree: either a new stage (VE changes,
     # e.g. the start of the discharge) or, now that ./Allrun -resume exists,
     # a run resumed from a checkpoint after an interruption, which does not
-    # change EV. Both kinds reset GammaOut_ to 0 in the new process (it is a
+    # change VE. Both kinds reset GammaOut_ to 0 in the new process (it is a
     # plain scalar, not checkpointed), which is what go_offset corrects for
     # display; I is computed from the checkpointed q, p fields and is
     # continuous across either kind, so restarts (plural, every such
@@ -215,7 +215,7 @@ def main():
                     help="diagnostics directory or file (default postProcessing/cdiDiagnostics)")
     ap.add_argument("--log", action="append", default=[],
                     help="solver log(s) for the outer-iteration statistics (repeatable), e.g. log.cdiFoam.adsorption")
-    ap.add_argument("--EV", type=float, default=None, help="charge electrode potential [V] (default: constant/electrochemicalProperties)")
+    ap.add_argument("--VE", type=float, default=None, help="charge electrode potential [V] (default: constant/electrochemicalProperties)")
     ap.add_argument("--Le", type=float, default=None, help="electrode thickness [m] (default 0.68e-3)")
     ap.add_argument("--L", type=float, default=None, help="electrode length [m] (default 0.1)")
     ap.add_argument("--t-charge", type=float, default=None,
@@ -224,7 +224,7 @@ def main():
                     help="recompute the balance for diagnostics written by the first cdiFoam version")
     ap.add_argument("--seconds", action="store_true", help="plot against t [s] instead of t* = t De/Le^2")
     ap.add_argument("--ref", action="append", default=[], help="reference CSV to overlay on the effluent plot (repeatable)")
-    ap.add_argument("--ref-col", default=None, help="column of the reference CSV (default V<2*EV>, e.g. V1.0)")
+    ap.add_argument("--ref-col", default=None, help="column of the reference CSV (default V<2*VE>, e.g. V1.0)")
     ap.add_argument("--save", default=None, help="write the figure to this file")
     ap.add_argument("--no-show", action="store_true", help="do not open a window")
     args = ap.parse_args()
@@ -254,7 +254,7 @@ def main():
         d["gamma_out"] = 2 * (d["gamma_out"] + off)
         d["gamma_inv"] = 2 * d["gamma_inv"]
         d["balance"] = d["gamma_vol"] + d["gamma_inv"] - d["gamma_out"]
-    eq = donnan_equilibrium(p, p["EV"])
+    eq = donnan_equilibrium(p, p["VE"])
 
     scale = 1.0 if args.seconds else 1.0 / p["tau"]
     xlabel = "t [s]" if args.seconds else r"$t^* = t\,D_e/L_e^2$"
@@ -268,7 +268,7 @@ def main():
     eff[d["t"] > t_charge] = np.nan                           # defined for the charging process only
 
     # ---- checks -----------------------------------------------------------
-    print(f"tau = Le^2/De = {p['tau']:.1f} s;  EV = {p['EV']} V (V_cell = {2*p['EV']} V), Rc = {p['Rc']} ohm")
+    print(f"tau = Le^2/De = {p['tau']:.1f} s;  VE = {p['VE']} V (V_cell = {2*p['VE']} V), Rc = {p['Rc']} ohm")
     print(f"closed-form equilibrium (Eqs. 18-20): dphi_D = {eq['dphiD']*1e3:.1f} mV, "
           f"Gamma = {eq['gamma']:.2f} mg/g, Sigma = {eq['sigma']:.2f} C/g, charge efficiency = {eq['eff']:.3f}")
     print()
@@ -280,10 +280,10 @@ def main():
         ok &= bool(passed)
         print(f"[{'PASS' if passed else 'FAIL'}] {name}: {text}")
 
-    eq0 = donnan_equilibrium(p, p["EV"])
+    eq0 = donnan_equilibrium(p, p["VE"])
     report("response", np.max(d["gamma_vol"]) > 0.01 * eq0["gamma"],
-           f"max Gamma_vol = {np.max(d['gamma_vol']):.3g} mg/g (a charge at EV = {p['EV']} V should reach about "
-           f"{eq0['gamma']:.1f}); if ~0 check EV in constant/electrochemicalProperties")
+           f"max Gamma_vol = {np.max(d['gamma_vol']):.3g} mg/g (a charge at VE = {p['VE']} V should reach about "
+           f"{eq0['gamma']:.1f}); if ~0 check VE in constant/electrochemicalProperties")
     finite = all(
         np.all(np.isfinite(v))
         for k, v in d.items()
@@ -375,7 +375,7 @@ def main():
     marks = ["k.", "kx", "k+"]
     for n, rf in enumerate(args.ref):
         names, tab = read_table(rf)
-        col = args.ref_col or f"V{2 * p['EV']:.1f}"
+        col = args.ref_col or f"V{2 * p['VE']:.1f}"
         if col not in names:
             col = names[1]
         rx = tab[:, 0] * (p["tau"] if args.seconds else 1.0)

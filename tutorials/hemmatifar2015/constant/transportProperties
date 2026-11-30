@@ -30,9 +30,9 @@ Pma              Pma [0 0 0 0 0 0 0] 0.4;
 
 // ---- cdiFoam v2 options (plain numbers) ----------------------------------- //
 
-// Start-up: p = EV - pD - (2F/Cm) c e^Mu sinh(pD/VT) in the electrode.
+// Start-up: V = VE - VD - (2F/Cm) c e^Mu sinh(VD/VT) in the electrode.
 // Keep 'true' for charge and discharge.
-resetP          true;
+resetV          true;
 
 // External series resistance [ohm]. 0 = ideal voltage source.
 // Hemmatifar et al. (2015), Table 1: 4.7

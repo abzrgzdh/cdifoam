@@ -39,9 +39,9 @@ Description
         balance    Gamma_vol + Gamma_inv - Gamma_out        [mg/g]
 
     All per total dry electrode mass (both electrodes, as in the paper). The
-    solver fields c, pD and phi are taken from the registry; the stored salt
-    and charge are recomputed from c and pD:
-        w = c e^mu cosh(pD/VT),   q = -c e^mu sinh(pD/VT).
+    solver fields c, VD and phi are taken from the registry; the stored salt
+    and charge are recomputed from c and VD:
+        w = c e^mu cosh(VD/VT),   q = -c e^mu sinh(VD/VT).
 
     Gamma_out is initialised from the stored salt, so the balance starts at
     zero also after a restart.
