@@ -13,7 +13,7 @@ closed-form equilibrium of Hemmatifar et al. (2015), Eqs. 18-20.
     ./plotResults.py --ref reference/hemmatifar2015_fig4_experiment.csv --ref reference/hemmatifar2015_fig4_model.csv
 
 A reference CSV has the columns t_star,V0.4,V0.6,V0.8,V1.0 (or just t_star,c_over_c0);
-the column for V_cell = 2*EV is used unless --ref-col names another one.
+the column for V_cell = 2*VE is used unless --ref-col names another one.
 
 Columns of cdiDiagnostics.dat:
     time  c_out_flux/c0  c_out_area/c0  Gamma_vol  Gamma_out  Gamma_inv
@@ -29,7 +29,10 @@ from pathlib import Path
 
 import numpy as np
 
-F = 96485.0  # C/mol
+# Faraday constant [C/mol]: the value of OpenFOAM v2606,
+# constant::physicoChemical::F = NA*e with the defaults of etc/controlDict
+# (NA = 6.022141793e23, e = 1.60218e-19), as used by cdiFoam
+F = 96485.5514
 
 
 # ---------------------------------------------------------------------------
@@ -53,9 +56,9 @@ def case_parameters(case, args):
     ec = Path(case) / "constant/electrochemicalProperties"
     tp = Path(case) / "constant/transportProperties"
     p = dict(
-        EV=read_entry(ec, "EV", 0.5),
+        VE=read_entry(ec, "VE", 0.5),
         VT=read_entry(ec, "VT", 25.85e-3),
-        Cm=read_entry(ec, "CapSt", 150e6),
+        Cm=read_entry(ec, "Cm", 150e6),
         mu=read_entry(ec, "Mu", 1.5),
         De=read_entry(tp, "De", 0.95e-9),
         pm=read_entry(tp, "Pmi", 0.3),
@@ -68,7 +71,7 @@ def case_parameters(case, args):
         Le=0.68e-3,
         L=0.1,
     )
-    for k in ("EV", "Le", "L"):
+    for k in ("VE", "Le", "L"):
         v = getattr(args, k)
         if v is not None:
             p[k] = v
@@ -76,10 +79,10 @@ def case_parameters(case, args):
     return p
 
 
-def donnan_equilibrium(p, EV):
-    """Hemmatifar Eq. 18: EV/VT = x + beta c0 sinh(x), x = dphi_D/VT."""
+def donnan_equilibrium(p, VE):
+    """Hemmatifar Eq. 18: VE/VT = x + beta c0 sinh(x), x = dphi_D/VT."""
     beta = 2 * F * np.exp(p["mu"]) / (p["Cm"] * p["VT"])
-    target = EV / p["VT"]
+    target = VE / p["VT"]
     lo, hi = 0.0, target + 1.0
     for _ in range(200):
         mid = 0.5 * (lo + hi)
@@ -135,26 +138,44 @@ def load(path):
     if names is None:
         sys.exit(f"{path}: expected 9 or 12 columns, found {data.shape[1]}")
 
+    # Every file after the first is a separate process run against the same
+    # postProcessing/cdiDiagnostics tree: either a new stage (VE changes,
+    # e.g. the start of the discharge) or, now that ./Allrun -resume exists,
+    # a run resumed from a checkpoint after an interruption, which does not
+    # change VE. Both kinds reset GammaOut_ to 0 in the new process (it is a
+    # plain scalar, not checkpointed), which is what go_offset corrects for
+    # display; I is computed from the checkpointed q, p fields and is
+    # continuous across either kind, so restarts (plural, every such
+    # boundary) is used only to keep the spike check below from flagging
+    # these rows, however many of them there are. restart/first_end/
+    # go_offset (singular) still refer to the first boundary only, as
+    # before, for t_charge's default and the Gamma_out display offset.
     restart = None
     first_end = None                            # last row of the first run before the restart
     go_offset = 0.0                             # Gamma_out of the first run at the restart time
-    back = np.where(np.diff(data[:, 0]) <= 0)[0]
-    if len(back):                               # overlapping times: a restarted run
-        restart = data[back[0] + 1, 0]
-        first = data[: back[0] + 1]
-        before = first[first[:, 0] <= restart]
-        first_end = {n: before[-1, i] for i, n in enumerate(names)}
-        go_offset = float(np.interp(restart, first[:, 0], first[:, 4]))
-    elif len(starts) > 1:                       # one directory per stage
-        restart = starts[1]
-        before = data[data[:, 0] <= restart]
-        first_end = {n: before[-1, i] for i, n in enumerate(names)}
+    restarts = []                                # first row of every block after the first
+    seg = blocks[0]                              # the block(s) read so far, trimmed of overlap
+    for blk in blocks[1:]:
+        t0 = blk[0, 0]
+        overlap = seg[:, 0] >= t0                # startFrom latestTime repeated some rows
+        seg_before = seg[~overlap] if overlap.any() else seg
+        base = (
+            float(np.interp(t0, seg[:, 0], seg[:, 4])) if overlap.any()
+            else float(seg[-1, 4])
+        )
+        restarts.append(t0)
+        if restart is None:
+            restart = t0
+            first_end = {n: seg_before[-1, i] for i, n in enumerate(names)}
+            go_offset = base
+        seg = blk
     _, idx = np.unique(data[::-1, 0], return_index=True)
     data = data[::-1][idx]
     out = {n: data[:, i] for i, n in enumerate(names)}
     for n in ("phiE", "nIter", "resid"):        # not written by the function object
         out.setdefault(n, np.full(len(data), np.nan))
     out["restart"] = restart
+    out["restarts"] = restarts
     out["first_end"] = first_end
     out["go_offset"] = go_offset
     return out
@@ -194,7 +215,7 @@ def main():
                     help="diagnostics directory or file (default postProcessing/cdiDiagnostics)")
     ap.add_argument("--log", action="append", default=[],
                     help="solver log(s) for the outer-iteration statistics (repeatable), e.g. log.cdiFoam.adsorption")
-    ap.add_argument("--EV", type=float, default=None, help="charge electrode potential [V] (default: constant/electrochemicalProperties)")
+    ap.add_argument("--VE", type=float, default=None, help="charge electrode potential [V] (default: constant/electrochemicalProperties)")
     ap.add_argument("--Le", type=float, default=None, help="electrode thickness [m] (default 0.68e-3)")
     ap.add_argument("--L", type=float, default=None, help="electrode length [m] (default 0.1)")
     ap.add_argument("--t-charge", type=float, default=None,
@@ -203,7 +224,7 @@ def main():
                     help="recompute the balance for diagnostics written by the first cdiFoam version")
     ap.add_argument("--seconds", action="store_true", help="plot against t [s] instead of t* = t De/Le^2")
     ap.add_argument("--ref", action="append", default=[], help="reference CSV to overlay on the effluent plot (repeatable)")
-    ap.add_argument("--ref-col", default=None, help="column of the reference CSV (default V<2*EV>, e.g. V1.0)")
+    ap.add_argument("--ref-col", default=None, help="column of the reference CSV (default V<2*VE>, e.g. V1.0)")
     ap.add_argument("--save", default=None, help="write the figure to this file")
     ap.add_argument("--no-show", action="store_true", help="do not open a window")
     args = ap.parse_args()
@@ -233,7 +254,7 @@ def main():
         d["gamma_out"] = 2 * (d["gamma_out"] + off)
         d["gamma_inv"] = 2 * d["gamma_inv"]
         d["balance"] = d["gamma_vol"] + d["gamma_inv"] - d["gamma_out"]
-    eq = donnan_equilibrium(p, p["EV"])
+    eq = donnan_equilibrium(p, p["VE"])
 
     scale = 1.0 if args.seconds else 1.0 / p["tau"]
     xlabel = "t [s]" if args.seconds else r"$t^* = t\,D_e/L_e^2$"
@@ -247,7 +268,7 @@ def main():
     eff[d["t"] > t_charge] = np.nan                           # defined for the charging process only
 
     # ---- checks -----------------------------------------------------------
-    print(f"tau = Le^2/De = {p['tau']:.1f} s;  EV = {p['EV']} V (V_cell = {2*p['EV']} V), Rc = {p['Rc']} ohm")
+    print(f"tau = Le^2/De = {p['tau']:.1f} s;  VE = {p['VE']} V (V_cell = {2*p['VE']} V), Rc = {p['Rc']} ohm")
     print(f"closed-form equilibrium (Eqs. 18-20): dphi_D = {eq['dphiD']*1e3:.1f} mV, "
           f"Gamma = {eq['gamma']:.2f} mg/g, Sigma = {eq['sigma']:.2f} C/g, charge efficiency = {eq['eff']:.3f}")
     print()
@@ -259,10 +280,10 @@ def main():
         ok &= bool(passed)
         print(f"[{'PASS' if passed else 'FAIL'}] {name}: {text}")
 
-    eq0 = donnan_equilibrium(p, p["EV"])
+    eq0 = donnan_equilibrium(p, p["VE"])
     report("response", np.max(d["gamma_vol"]) > 0.01 * eq0["gamma"],
-           f"max Gamma_vol = {np.max(d['gamma_vol']):.3g} mg/g (a charge at EV = {p['EV']} V should reach about "
-           f"{eq0['gamma']:.1f}); if ~0 check EV in constant/electrochemicalProperties")
+           f"max Gamma_vol = {np.max(d['gamma_vol']):.3g} mg/g (a charge at VE = {p['VE']} V should reach about "
+           f"{eq0['gamma']:.1f}); if ~0 check VE in constant/electrochemicalProperties")
     finite = all(
         np.all(np.isfinite(v))
         for k, v in d.items()
@@ -272,14 +293,43 @@ def main():
 
     scaleG = max(np.max(np.abs(d["gamma_vol"])), 1e-3)     # floor: roundoff is not an error
     berr = np.max(np.abs(d["balance"])) / scaleG
-    report("global salt balance", berr < 0.01,
-           f"max |Gamma_vol + Gamma_inv - Gamma_out| = {berr*100:.2f} % of the largest Gamma (limit 1 %)")
+    report("global salt balance", berr < 1e-4,
+           f"max |Gamma_vol + Gamma_inv - Gamma_out| = {berr*100:.4f} % of the largest Gamma (limit 0.01 %)")
+
+    # a single-point outlier of the current (beyond both neighbours by more
+    # than 30 %) means that a diagnostic used a wrong time step, e.g. at a
+    # change of deltaTSchedule. Every row where a new process run starts
+    # (d["restarts"], set by load(); a new stage such as the onset of the
+    # discharge, or a run resumed with ./Allrun -resume) is excluded: I is
+    # expected to jump there (a stage change) or stay smooth (a mere
+    # resume), but never to look like a single-step artifact one way or the
+    # other, so neither kind should be flagged by this check
+    tt, ii, restarts = d["t"], d["I"], d["restarts"]
+    spikes = []
+    for k in range(1, len(ii) - 1):
+        if any(abs(tt[k] - r) < 1e-6 * max(abs(r), 1) for r in restarts):
+            continue
+        nb = 0.5 * (ii[k - 1] + ii[k + 1])
+        if (
+            (ii[k] - ii[k - 1]) * (ii[k] - ii[k + 1]) > 0
+            and abs(ii[k] - nb) > 0.3 * abs(nb)
+        ):
+            spikes.append(k)
+    report("current without single-step spikes", not spikes,
+           "none" if not spikes else
+           f"{len(spikes)} at t* = " + ", ".join(f"{tt[k] / p['tau']:.3f}" for k in spikes[:6]))
 
     nit, res = parse_logs(args.log) if args.log else (d["nIter"][~np.isnan(d["nIter"])], d["resid"][~np.isnan(d["resid"])])
     if len(nit):
-        hit = np.mean(nit >= 30) * 100
+        nOuter = 30                                      # default of cdiControl
+        fvs = case / "system/fvSolution"
+        if fvs.is_file():
+            m = re.search(r"^\s*nOuter\s+(\d+)\s*;", fvs.read_text(), re.M)
+            if m:
+                nOuter = int(m.group(1))
+        hit = np.mean(nit >= nOuter) * 100
         report("outer iterations", hit < 1.0,
-               f"max {int(nit.max())}, mean {nit.mean():.1f}; steps at the 30-iteration cap: {hit:.1f} %")
+               f"max {int(nit.max())}, mean {nit.mean():.1f}; steps at the {nOuter}-iteration cap: {hit:.1f} %")
     else:
         print("[ -- ] outer iterations: pass the solver log(s) with --log to check them")
 
@@ -325,7 +375,7 @@ def main():
     marks = ["k.", "kx", "k+"]
     for n, rf in enumerate(args.ref):
         names, tab = read_table(rf)
-        col = args.ref_col or f"V{2 * p['EV']:.1f}"
+        col = args.ref_col or f"V{2 * p['VE']:.1f}"
         if col not in names:
             col = names[1]
         rx = tab[:, 0] * (p["tau"] if args.seconds else 1.0)

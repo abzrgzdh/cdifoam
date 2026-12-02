@@ -9,10 +9,17 @@ export FOAM_LD_LIBRARY_PATH="/opt/scotch/lib${FOAM_LD_LIBRARY_PATH:+:$FOAM_LD_LI
 # Explicitly prepend Scotch in case it already contains other paths.
 export DYLD_LIBRARY_PATH="/opt/scotch/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 #------------------------------------------------------------------------------
-# Charge (adsorption) followed by discharge (desorption, EV = 0).
+# Charge (adsorption) followed by discharge (desorption, VE = 0).
 #
 #   ./Allrun              serial
 #   ./Allrun -parallel    decomposed (system/decomposeParDict)
+#   ./Allrun -resume      continue an interrupted run (power cut, kill) from its
+#                         latest checkpoint; combine with -parallel as before
+#
+# controlDict writes a checkpoint every 30 min of wall-clock time (two are kept).
+# -resume skips the mesh and the initialisation, finds the latest time and goes on
+# with the stage it belongs to; the log of the interrupted attempt is kept as
+# log.cdiFoam.<stage>.part<k>. After a clean finish nothing is left to do.
 #
 # Stage end times [s]; tau = Le^2/De = 486.7 s. In Hemmatifar's Fig. 4 the
 # discharge starts at t* = 14.4 (about 2 h) and the plot ends at t* = 28:
@@ -22,12 +29,48 @@ T_CHARGE=${T_CHARGE:-7010}
 T_DISCHARGE=${T_DISCHARGE:-13630}
 
 parallel=false
-[ "$1" = "-parallel" ] && parallel=true
+resume=false
+for arg in "$@"
+do
+    case "$arg" in
+        -parallel) parallel=true ;;
+        -resume)   resume=true ;;
+        *) echo "Usage: $0 [-parallel] [-resume]" 1>&2; exit 1 ;;
+    esac
+done
 
 # setEntry <file> <keyword> <value>: rewrite a one-line "keyword  value;" entry
 setEntry()
 {
     sed -i.bak "s/^$2[[:space:]].*/$2 $3;/" "$1" && rm -f "$1.bak"
+}
+
+# Keep the log of an interrupted attempt of stage <name>: log.cdiFoam.<name> becomes
+# .part<k> (runApplication refuses to run again while the log exists)
+keepLog()
+{
+    [ -f "log.cdiFoam.$1" ] || return 0
+    k=1
+    while [ -f "log.cdiFoam.$1.part$k" ]; do k=$((k + 1)); done
+    mv "log.cdiFoam.$1" "log.cdiFoam.$1.part$k"
+}
+
+# Latest time [s] on disk (in processor0 when decomposed)
+latestTime()
+{
+    if $parallel && [ -d processor0 ]
+    then
+        foamListTimes -case processor0 -latestTime | tail -1
+    else
+        foamListTimes -latestTime | tail -1
+    fi
+}
+
+# 1 if the time <t> is at or after <e> - 2 s (a stage ends within one time step
+# of its endTime), otherwise 0
+reached()
+{
+    awk -v t="$1" -v e="$2" 'BEGIN { print (t >= e - 2) }'
 }
 
 # Run the solver for one stage <name> (log.cdiFoam.<name>)
@@ -41,7 +84,7 @@ runCDI()
     fi
 }
 
-# Electrode potential EV = V_cell/2 [V] of the two stages. Allrun only WRITES it
+# Electrode potential VE = V_cell/2 [V] of the two stages. Allrun only WRITES it
 # to constant/electrochemicalProperties (it is never read back from there, so an
 # interrupted earlier run cannot leave a wrong value behind). The charge value is
 # restored on exit.
@@ -49,35 +92,62 @@ runCDI()
 EV_CHARGE=${EV_CHARGE:-0.5}
 EV_DISCHARGE=0
 
-trap 'setEntry constant/electrochemicalProperties EV "$EV_CHARGE"' EXIT
+trap 'setEntry constant/electrochemicalProperties VE "$EV_CHARGE"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-./Allrun.pre
-./Allrun.init
+tStart=0
+if $resume
+then
+    tStart=$(latestTime)
+    echo "Resuming from the latest time, t = $tStart s"
+else
+    ./Allrun.pre
+    ./Allrun.init
 
-$parallel && runApplication decomposePar -force
+    $parallel && runApplication decomposePar -force
+fi
+
+chargeDone=$(reached "$tStart" "$T_CHARGE")
+dischargeDone=$(reached "$tStart" "$T_DISCHARGE")
 
 #------------------------------------------------------------------------------
 # Stage 1: charge
 
-echo "Stage 1 (charge): EV = $EV_CHARGE V, endTime = $T_CHARGE s"
-setEntry constant/electrochemicalProperties EV "$EV_CHARGE"
-setEntry system/controlDict endTime "$T_CHARGE"
-runCDI adsorption
+if [ "$chargeDone" -eq 0 ]
+then
+    echo "Stage 1 (charge): VE = $EV_CHARGE V, endTime = $T_CHARGE s"
+    setEntry constant/electrochemicalProperties VE "$EV_CHARGE"
+    setEntry system/controlDict endTime "$T_CHARGE"
+    $resume && keepLog adsorption
+    runCDI adsorption
+fi
 
 #------------------------------------------------------------------------------
-# Stage 2: discharge (short circuit). cdiFoam rebuilds p from pD and c at
-# start-up (resetP), so only EV and endTime change.
+# Stage 2: discharge (short circuit). cdiFoam rebuilds V from VD and c at
+# start-up (resetV), so only VE and endTime change.
 
-$parallel && runApplication -s adsorption reconstructPar -latestTime
+if [ "$dischargeDone" -eq 0 ]
+then
+    echo "Stage 2 (discharge): VE = $EV_DISCHARGE V, endTime = $T_DISCHARGE s"
+    setEntry constant/electrochemicalProperties VE "$EV_DISCHARGE"
+    setEntry system/controlDict endTime "$T_DISCHARGE"
 
-echo "Stage 2 (discharge): EV = $EV_DISCHARGE V, endTime = $T_DISCHARGE s"
-setEntry constant/electrochemicalProperties EV "$EV_DISCHARGE"
-setEntry system/controlDict endTime "$T_DISCHARGE"
+    # The discharge starts from the end of the charge. Not needed again when a
+    # checkpoint of the discharge itself is resumed
+    if awk -v t="$tStart" -v e="$T_CHARGE" 'BEGIN { exit !(t <= e + 2) }'
+    then
+        rm -f log.reconstructPar.adsorption log.decomposePar.desorption
+        $parallel && runApplication -s adsorption reconstructPar -latestTime
+        $parallel && runApplication -s desorption decomposePar -latestTime -force
+    fi
 
-$parallel && runApplication -s desorption decomposePar -latestTime -force
-runCDI desorption
+    $resume && keepLog desorption
+    runCDI desorption
+else
+    echo "Stage 2 (discharge) is complete, nothing to run"
+fi
+
 $parallel && runApplication -s desorption reconstructPar -latestTime
 
 #------------------------------------------------------------------------------

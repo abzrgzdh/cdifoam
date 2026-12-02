@@ -11,12 +11,10 @@ FoamFile
     format      ascii;
     class       volScalarField;
     location    "0";
-    object      pD;
+    object      V;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Donnan potential drop of the micropores [V]. Only meaningful in the
-// electrode; the solver keeps it at 0 in the gap.
 dimensions      [1 2 -3 0 0 -1 0];
 
 internalField   uniform 0;
@@ -25,12 +23,14 @@ boundaryField
 {
     inlet
     {
-        type            zeroGradient;
+        type            fixedValue;
+        value           $internalField;
     }
 
     outlet
     {
-        type            zeroGradient;
+        type            fixedValue;
+        value           $internalField;
     }
 
     wall
@@ -40,7 +40,8 @@ boundaryField
 
     midPlane
     {
-        type            zeroGradient;
+        type            fixedValue;
+        value           $internalField;
     }
 
     frontAndBack

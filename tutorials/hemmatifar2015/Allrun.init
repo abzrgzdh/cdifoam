@@ -17,6 +17,6 @@ restore0Dir
 runApplication initializeVelocity -time 0 -H 0.8e-3 -Uavg 4.38e-4
 
 # Regions are the cellZones "gap" / "electrode" made by blockMesh.
-# p is initialised by the solver itself (resetP true in constant/transportProperties)
+# V is initialised by the solver itself (resetV true in constant/transportProperties)
 
 #------------------------------------------------------------------------------

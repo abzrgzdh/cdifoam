@@ -37,7 +37,10 @@ laplacianSchemes
     // Harmonic face interpolation of the (discontinuous) diffusivity/conductivity
     // keeps the gap/electrode interface flux conservative
     laplacian(Deff,c)   Gauss harmonic corrected;
-    laplacian(sigma,p)  Gauss harmonic corrected;
+    laplacian(sigma,V)  Gauss harmonic corrected;
+
+    // Sensitivity dV/dphiE of the external circuit; only solved for Rc > 0
+    laplacian(sigma,s)  Gauss harmonic corrected;
 }
 
 interpolationSchemes

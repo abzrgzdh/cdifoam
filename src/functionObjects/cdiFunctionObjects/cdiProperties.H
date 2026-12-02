@@ -1,4 +1,26 @@
 /*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+-------------------------------------------------------------------------------
+License
+    This file is part of OpenFOAM.
+
+    OpenFOAM is free software: you can redistribute it and/or modify it
+    under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    OpenFOAM is distributed in the hope that it will be useful, but WITHOUT
+    ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+    FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+    for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with OpenFOAM.  If not, see <http://www.gnu.org/licenses/>.
+
 Class
     Foam::functionObjects::cdiProperties
 
@@ -19,6 +41,7 @@ Description
 #include "fvMesh.H"
 #include "Time.H"
 #include "dimensionedScalar.H"
+#include "physicoChemicalConstants.H"
 
 namespace Foam
 {
@@ -36,7 +59,9 @@ struct cdiProperties
     scalar Mw = 74.55e-3;      // salt molar mass [kg/mol]
     scalar VT = 25.85e-3;      // thermal voltage [V]
     scalar Mu = 1.5;           // non-electrostatic adsorption parameter
-    scalar F = 96485;          // Faraday constant [C/mol]
+
+    // Faraday constant [C/mol] (OpenFOAM physicoChemical constants)
+    scalar F = constant::physicoChemical::F.value();
 
     void read(const fvMesh& mesh, const dictionary& fo)
     {
@@ -44,29 +69,45 @@ struct cdiProperties
         (
             IOobject
             (
-                "transportProperties", mesh.time().constant(), mesh,
-                IOobject::MUST_READ, IOobject::NO_WRITE, false
+                "transportProperties",
+                mesh.time().constant(),
+                mesh,
+                IOobject::MUST_READ,
+                IOobject::NO_WRITE,
+                false
             )
         );
         IOdictionary ec
         (
             IOobject
             (
-                "electrochemicalProperties", mesh.time().constant(), mesh,
-                IOobject::MUST_READ, IOobject::NO_WRITE, false
+                "electrochemicalProperties",
+                mesh.time().constant(),
+                mesh,
+                IOobject::MUST_READ,
+                IOobject::NO_WRITE,
+                false
             )
         );
 
         // required entries: function-object dictionary, else the case files
         auto required = [&](const word& key, const dictionary& d) -> scalar
         {
-            if (fo.found(key)) return fo.get<scalar>(key);
+            if (fo.found(key))
+            {
+                return fo.get<scalar>(key);
+            }
+
             return dimensionedScalar(key, dimless, d).value();
         };
         // optional entries: function-object dictionary, case file, default
         auto optional = [&](const word& key, scalar def) -> scalar
         {
-            if (fo.found(key)) return fo.get<scalar>(key);
+            if (fo.found(key))
+            {
+                return fo.get<scalar>(key);
+            }
+
             return tp.lookupOrDefault<scalar>(key, def);
         };
 

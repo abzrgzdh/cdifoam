@@ -12,7 +12,7 @@ The profiles are sampled during the run by the function object sampleMidline
 Conventions
   * ybar = y/Le; the gap/electrode interface is at ybar = Ls/(2 Le), the collector at 1 + Ls/(2 Le).
   * The columns of the sampled files are named in the file name (OpenFOAM sorts the fields
-    alphabetically, e.g. midLine_c_cmCounter_p_pD.xy); they are NOT in the order of 'fields'.
+    alphabetically, e.g. midLine_V_VD_c_cmCounter.xy); they are NOT in the order of 'fields'.
   * Paper times: the SI shows the discharge profiles at t* = 14 + (time after the short circuit)/tau.
     The switch time is taken from the stage directories of postProcessing/cdiDiagnostics
     (or --t-switch), so a run that switches at 14.4 tau is still compared at the right times.
@@ -70,7 +70,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--case", default=".")
     ap.add_argument("--dir", default=None, help="default: <case>/postProcessing/sampleMidline")
-    ap.add_argument("--columns", default="c,cmCounter,p,pD", help="fallback column names if not in the file name")
+    ap.add_argument("--columns", default="c,cmCounter,V,VD", help="fallback column names if not in the file name")
     ap.add_argument("--t-switch", type=float, default=None, help="time of the short circuit [s]")
     ap.add_argument("--Ls", type=float, default=0.8e-3, help="gap height [m]")
     ap.add_argument("--keep-sign", action="store_true", help="plot phi with cdiFoam's sign (positive electrode)")
@@ -84,7 +84,7 @@ def main():
         sys.exit(f"{d} not found - the function object sampleMidline writes it during the run")
 
     class A:
-        EV = None
+        VE = None
         Le = None
         L = None
 
@@ -94,7 +94,7 @@ def main():
     if not prof:
         sys.exit("no *.xy files found")
     t_sw = args.t_switch if args.t_switch else switch_time(case, tau)
-    sign = 1.0 if args.keep_sign else -np.sign(P["EV"] if P["EV"] != 0 else 1.0)
+    sign = 1.0 if args.keep_sign else -np.sign(P["VE"] if P["VE"] != 0 else 1.0)
 
     # map written times to paper times
     ts = np.array(sorted(prof))
@@ -108,14 +108,14 @@ def main():
         return None if abs(tp[i] - paper_time) > 0.2 else i
 
     yi = args.Ls / 2 / Le
-    eq = donnan_equilibrium(P, P["EV"])
+    eq = donnan_equilibrium(P, P["VE"])
     cm_eq = P["c0"] * np.exp(P["mu"]) * np.exp(eq["x"]) / c0
 
     def electrode(pr):
         m = pr["y"] / Le >= yi
         return {k: v[m] for k, v in pr.items()}
 
-    print(f"EV = {P['EV']} V (EV/VT = {P['EV']/VT:.1f}), tau = {tau:.1f} s, switch at {t_sw:.0f} s "
+    print(f"VE = {P['VE']} V (VE/VT = {P['VE']/VT:.1f}), tau = {tau:.1f} s, switch at {t_sw:.0f} s "
           f"(t* = {t_sw/tau:.2f}); {len(ts)} sampled times")
     n_pts = np.array([len(prof[t]["y"]) for t in ts])
     print(f"points per profile: {n_pts.min()} ... {n_pts.max()}")
@@ -145,16 +145,16 @@ def main():
             continue
         e = electrode(prof[ts[i]])
         print(f"        collector at t* = {tp[i]:.2f}: cm/c0 = {e['cmCounter'][-1]/c0:.1f} (paper ~10), "
-              f"|phi|/VT = {abs(e['p'][-1])/VT:.1f} (paper ~7)")
-    pin = [abs(electrode(prof[ts[pick(tt, True)]])["p"][-1]) / VT for tt in (2.0, 4.0) if pick(tt, True) is not None]
+              f"|phi|/VT = {abs(e['V'][-1])/VT:.1f} (paper ~7)")
+    pin = [abs(electrode(prof[ts[pick(tt, True)]])["V"][-1]) / VT for tt in (2.0, 4.0) if pick(tt, True) is not None]
     if pin:
         report("pinned collector potential (S6a)", all(5.5 < v < 9.5 for v in pin),
                "|phi|/VT at the collector for t* = 2, 4: " + ", ".join(f"{v:.1f}" for v in pin) + " (paper ~7)")
     i8 = pick(8.0, True)
     if i8 is not None:
         e8 = electrode(prof[ts[i8]])
-        report("potential relaxed (S6a)", np.abs(e8["p"]).max() / VT < 0.6,
-               f"max |phi|/VT in the electrode at t* = {tp[i8]:.2f}: {np.abs(e8['p']).max()/VT:.2f} (paper: ~0 at t* ~ 8)")
+        report("potential relaxed (S6a)", np.abs(e8["V"]).max() / VT < 0.6,
+               f"max |phi|/VT in the electrode at t* = {tp[i8]:.2f}: {np.abs(e8['V']).max()/VT:.2f} (paper: ~0 at t* ~ 8)")
     i14 = pick(13.9, True)
     if i14 is not None:
         e14 = electrode(prof[ts[i14]])
@@ -165,7 +165,7 @@ def main():
         cmax = max(prof[ts[i]]["c"].max() / c0 for i in idis)
         report("discharge peak concentration (Fig. 6 text)", 2.4 < cmax < 3.6,
                f"max c/c0 during the first 1 tau of the discharge: {cmax:.2f} (paper: about 3)")
-        pmax = max(np.abs(prof[ts[i]]["p"]).max() / VT for i in idis)
+        pmax = max(np.abs(prof[ts[i]]["V"]).max() / VT for i in idis)
         print(f"        max |phi|/VT during the discharge start: {pmax:.1f} (paper S6b: positive, up to ~10 at t* = 14.1)")
     print("\nOverall:", "PASS" if ok else "CHECK THE FAILED ITEMS")
 
@@ -179,7 +179,7 @@ def main():
     fig, ax = plt.subplots(3, 2, figsize=(11, 10), constrained_layout=True)
     rows = [("c", 1.0 / c0, r"$\bar c = c/c_0$", None),
             ("cmCounter", 1.0 / c0, r"$\bar c_m^{+} = c_m/c_0$", None),
-            ("p", sign / VT, r"$\bar\phi = \phi/V_T$", None)]
+            ("V", sign / VT, r"$\bar\phi = \phi/V_T$", None)]
 
     def draw(col, charge, early, late):
         for group, color in ((early, "0.65"), (late, "k")):

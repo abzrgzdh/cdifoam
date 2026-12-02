@@ -37,16 +37,16 @@ Description
 
     Unknowns (top half of the cell, symmetry plane at y = 0)
         c    salt concentration in the gap and in the electrode macropores
-        p    ionic potential of the solution
-        pD   Donnan potential drop of the micropores (algebraic closure)
+        V    ionic potential of the solution
+        VD   Donnan potential drop of the micropores (algebraic closure)
 
     Formulation
-      * Fully coupled in time: an outer (Picard / Newton-like) loop over p and
+      * Fully coupled in time: an outer (Picard / Newton-like) loop over V and
         c inside every time step, no under-relaxation. Storage terms use
         differences of the stored quantities (q - qOld)/dt and (w - wOld)/dt,
         so salt and charge are conserved exactly in the storage terms.
       * The Donnan potential follows from the algebraic closure
-            phi_e - p = dphi_D + (2F/C_m) c e^mu sinh(dphi_D/V_T)
+            phi_e - V = dphi_D + (2F/C_m) c e^mu sinh(dphi_D/V_T)
         solved per cell with Newton.
       * Conservative gap/electrode interface: porosity-weighted storage and
         face diffusivity/conductivity (harmonic interpolation), i.e.
@@ -62,7 +62,10 @@ Description
 \*---------------------------------------------------------------------------*/
 
 #include "fvCFD.H"
+#include "physicoChemicalConstants.H"
 #include "electrochemicalDimensions.H"
+#include "cdiControl.H"
+#include "cdiAnderson.H"
 
 int main(int argc, char *argv[])
 {
@@ -75,6 +78,13 @@ int main(int argc, char *argv[])
     #include "setRootCaseLists.H"
     #include "createTime.H"
     #include "createMesh.H"
+
+    // Outer-iteration settings: CDI dictionary of system/fvSolution
+    cdiControl cdi(mesh);
+
+    // Acceleration of the outer iteration of every time step
+    cdiAnderson anderson(cdi.andersonDepth());
+
     #include "createFields.H"
 
     // Plain numbers for the per-cell kernels, taken once from the
@@ -84,18 +94,18 @@ int main(int argc, char *argv[])
     const scalar betaV = beta.value();
     const scalar Fv = F.value();
 
-    scalar phiE = EV.value();   // electrode potential (changes only if Rc > 0)
+    scalar phiE = VE.value();   // electrode potential (changes only if Rc > 0)
 
     // -----------------------------------------------------------------------
-    // Closure: given p, c, phiE -> dphi_D (Newton), q, w and derivatives
+    // Closure: given V, c, phiE -> dphi_D (Newton), q, w and derivatives
     // -----------------------------------------------------------------------
     auto updateClosure = [&]()
     {
         for (const label i : electrodeCells)
         {
             const scalar ci = max(c[i], cMin);
-            const scalar r  = (phiE - p[i])/VTv;
-            scalar x = pD[i]/VTv;
+            const scalar r  = (phiE - V[i])/VTv;
+            scalar x = VD[i]/VTv;
 
             for (label it = 0; it < 100; ++it)
             {
@@ -104,24 +114,28 @@ int main(int argc, char *argv[])
                 scalar dx = -g/gp;
                 dx = max(min(dx, scalar(2)), scalar(-2));  // damp huge steps
                 x += dx;
-                if (mag(dx) < 1e-13*(1 + mag(x))) break;
+
+                if (mag(dx) < 1e-13*(1 + mag(x)))
+                {
+                    break;
+                }
             }
 
             const scalar sh = Foam::sinh(x);
             const scalar ch = Foam::cosh(x);
             const scalar gp = 1 + betaV*ci*ch;
 
-            pD[i] = VTv*x;
+            VD[i] = VTv*x;
             q[i] = -ci*eMu*sh;
             w[i] =  ci*eMu*ch;
-            dqdp[i] =  ci*eMu*ch/(VTv*gp);
+            dqdV[i] =  ci*eMu*ch/(VTv*gp);
             dwdc[i] =  eMu*(ch + betaV*ci)/gp;
         }
 
-        pD.correctBoundaryConditions();
+        VD.correctBoundaryConditions();
     };
 
-    // External current [A], >0 while charging (EV > 0)
+    // External current [A], >0 while charging (VE > 0)
     auto externalCurrent = [&](const scalar dt) -> scalar
     {
         const scalarField dQ
@@ -132,46 +146,49 @@ int main(int argc, char *argv[])
         return -Wdepth*gSum(dQ);
     };
 
-    // Gap cells carry no micropores: pD, q, w and their derivatives stay 0
+    // Gap cells carry no micropores: VD, q, w and their derivatives stay 0
     for (label celli = 0; celli < mesh.nCells(); ++celli)
     {
-        if (maskE[celli] < 0.5) pD[celli] = 0;
+        if (maskE[celli] < 0.5)
+        {
+            VD[celli] = 0;
+        }
     }
 
-    updateClosure();   // consistent initial state (q, w, pD)
+    updateClosure();   // consistent initial state (q, w, VD)
 
     // Physical bounds of the electrode potential for the circuit iteration:
-    // between 0 and the larger of EV and the voltage stored in the double
+    // between 0 and the larger of VE and the voltage stored in the double
     // layers (non-zero when restarting for a discharge)
-    scalar phiELo = min(scalar(0), EV.value());
-    scalar phiEHi = max(scalar(0), EV.value());
+    scalar phiELo = min(scalar(0), VE.value());
+    scalar phiEHi = max(scalar(0), VE.value());
     {
         scalar stored = 0;
         for (const label i : electrodeCells)
         {
-            const scalar x = pD[i]/VTv;
+            const scalar x = VD[i]/VTv;
             stored = max
             (
                 stored,
-                pD[i] + (2*Fv/CapSt.value())*max(c[i], cMin)*eMu*Foam::sinh(x)
+                VD[i] + (2*Fv/Cm.value())*max(c[i], cMin)*eMu*Foam::sinh(x)
             );
         }
         reduce(stored, maxOp<scalar>());
         phiEHi = max(phiEHi, stored);
     }
 
-    Info<< "\nOperating point: EV = " << EV.value() << " V (V_cell = "
-        << 2*EV.value() << " V), Rc = " << Rc << " ohm, c0 = " << c0
+    Info<< "\nOperating point: VE = " << VE.value() << " V (V_cell = "
+        << 2*VE.value() << " V), Rc = " << Rc << " ohm, c0 = " << c0
         << " mol/m3" << endl;
-    if (mag(EV.value()) < SMALL)
+    if (mag(VE.value()) < SMALL)
     {
-        Info<< "    EV = 0: discharge / short circuit (nothing is driven from a "
-            << "fresh, uncharged state)" << endl;
+        Info<< "    VE = 0: discharge / short circuit (nothing is driven "
+            << "from a fresh, uncharged state)" << endl;
     }
 
     Info<< "\nStarting time loop\n" << endl;
 
-    while (runTime.loop())
+    while (cdi.loop())
     {
         Info<< "Time = " << runTime.timeName() << nl << endl;
 
@@ -183,43 +200,50 @@ int main(int argc, char *argv[])
         qOld = q;
         wOld = w;
 
-        label iter = 0;
-        scalar resid = GREAT;
-        scalar residC = 0, residP = 0, residE = 0;  // contributions, for the log
+        if (cdi.verbose())
+        {
+            Info<< "[verbose] timeIndex " << runTime.timeIndex() << nl;
+        }
 
-        for (; iter < nOuter; ++iter)
+        // Contributions to the residual, for the log
+        scalar residC = 0, residV = 0, residE = 0;
+
+        // The history of the acceleration belongs to one time step
+        anderson.reset(cdi.andersonDepth());
+
+        while (cdi.outerLoop())
         {
             const scalarField cPrev(c.primitiveField());
-            const scalarField pPrev(p.primitiveField());
+            const scalarField VPrev(V.primitiveField());
             const scalar phiEPrev = phiE;
 
             // ---- ionic potential (charge balance) --------------------------
             updateClosure();
             {
                 const volScalarField sigma("sigma", Deff*c);
-                const volScalarField a("a", VT*mic*dqdp/dtDim);
+                const volScalarField a("a", VT*mic*dqdV/dtDim);
 
-                fvScalarMatrix pEqn
+                fvScalarMatrix VEqn
                 (
-                  - fvm::laplacian(sigma, p)
-                  + fvm::Sp(a, p)
+                  - fvm::laplacian(sigma, V)
+                  + fvm::Sp(a, V)
                  ==
                   - VT*mic*(q - qOld)/dtDim
-                  + a*p
+                  + a*V
                 );
-                pEqn.solve();
+                VEqn.solve();
 
                 // ---- external circuit  V_cell = V_ext - I R_c --------------
-                // Scalar equation  phiE = EV - Rc I(phiE)/2  solved by Newton
-                // with the sensitivity of the linearised p equation:
-                //     (L + a) s = a,  s = dp/dphiE   (s = 0 where p is fixed)
-                //     dI/dphiE = W sum 2F p_m dq/dp (1 - s) A / dt
-                // After the step p follows phiE (p += s dphiE).
+                // Scalar equation  phiE = VE - Rc I(phiE)/2  solved by Newton
+                // with the sensitivity of the linearised V equation:
+                //     (L + a) s = a,  s = dV/dphiE   (s = 0 where V is fixed)
+                //     dI/dphiE = W sum 2F p_m dq/dV (1 - s) A / dt
+                // After the step V follows phiE (V += s dphiE).
                 // A plain fixed-point update of phiE diverges:
                 // I ~ Q/dt reacts violently to phiE.
                 if (Rc > 0)
                 {
-                    updateClosure();  // q for the new p
+                    updateClosure();  // q for the new V
                     const scalar I = externalCurrent(dt);
 
                     const dimensionedScalar oneV
@@ -238,7 +262,7 @@ int main(int argc, char *argv[])
                     );
                     // s only feeds a Newton step: a loose, warm-started solve
                     // is enough
-                    dictionary sDict(mesh.solverDict(p.name()));
+                    dictionary sDict(mesh.solverDict(V.name()));
                     sDict.set("relTol", scalar(0.01));
                     sDict.set("tolerance", scalar(1e-8));
                     sEqn.solve(sDict);
@@ -246,12 +270,12 @@ int main(int argc, char *argv[])
                     scalar dIdPhi = 0;
                     for (const label i : electrodeCells)
                     {
-                        dIdPhi += 2*Fv*mic[i]*dqdp[i]*(1 - s[i])/dt*cellArea[i];
+                        dIdPhi += 2*Fv*mic[i]*dqdV[i]*(1 - s[i])/dt*cellArea[i];
                     }
                     reduce(dIdPhi, sumOp<scalar>());
                     dIdPhi *= Wdepth;
 
-                    const scalar rCirc = (EV.value() - 0.5*Rc*I) - phiE;
+                    const scalar rCirc = (VE.value() - 0.5*Rc*I) - phiE;
                     const scalar phiENew = max
                     (
                         phiELo,
@@ -259,8 +283,8 @@ int main(int argc, char *argv[])
                     );
                     const scalar dPhi = phiENew - phiE;
 
-                    p.primitiveFieldRef() += s.primitiveField()*dPhi;
-                    p.correctBoundaryConditions();
+                    V.primitiveFieldRef() += s.primitiveField()*dPhi;
+                    V.correctBoundaryConditions();
                     phiE = phiENew;
                 }
             }
@@ -291,26 +315,87 @@ int main(int argc, char *argv[])
 
             // ---- convergence -----------------------------------------------
             const scalarField dc(mag(c.primitiveField() - cPrev));
-            const scalarField dp(mag(p.primitiveField() - pPrev));
+            const scalarField dV(mag(V.primitiveField() - VPrev));
             residC = gMax(dc)/max(c0, SMALL);
-            residP = gMax(dp)/VTv;
+            residV = gMax(dV)/VTv;
             residE = mag(phiE - phiEPrev)/VTv;
-            resid = max(residC, max(residP, residE));
+            const scalar resid = max(residC, max(residV, residE));
 
-            if (resid < outerTol) { ++iter; break; }
+            if (cdi.verbose())
+            {
+                // Signed changes of this iteration: extremes of alternating
+                // sign mean oscillation, a fixed sign means slow creep
+                const scalarField dVS(V.primitiveField() - VPrev);
+                const scalarField dcS(c.primitiveField() - cPrev);
+                const scalar nCells =
+                    returnReduce(scalar(dVS.size()), sumOp<scalar>());
+
+                Info<< "    outer " << cdi.outerIter()
+                    << ": resC " << residC
+                    << " resV " << residV
+                    << " resE " << residE
+                    << " | dV/VT max " << gMax(dVS)/VTv
+                    << " min " << gMin(dVS)/VTv
+                    << " rms " << Foam::sqrt(gSumSqr(dVS)/nCells)/VTv
+                    << " | dc/c0 max " << gMax(dcS)/c0
+                    << " min " << gMin(dcS)/c0
+                    << " rms " << Foam::sqrt(gSumSqr(dcS)/nCells)/c0
+                    << " | cmin/c0 " << gMin(c.primitiveField())/c0
+                    << " | anderson " << anderson.nStored() << nl;
+            }
+
+            cdi.setResidual(resid);
+
+            // Anderson acceleration of the outer iteration: the sweep above
+            // maps (V, c) to new (V, c). The next iteration starts from the
+            // extrapolated state, except when this one has converged or was
+            // the last allowed one, which keep the result of the sweep.
+            if
+            (
+                anderson.active()
+             && !cdi.converged()
+             && cdi.outerIter() < cdi.nOuter()
+            )
+            {
+                const label nCells = mesh.nCells();
+                scalarField xAcc(2*nCells);
+                scalarField gAcc(2*nCells);
+
+                forAll(VPrev, i)
+                {
+                    xAcc[i] = VPrev[i]/VTv;
+                    xAcc[nCells + i] = cPrev[i]/c0;
+                    gAcc[i] = V[i]/VTv;
+                    gAcc[nCells + i] = c[i]/c0;
+                }
+
+                if (anderson.accelerate(xAcc, gAcc))
+                {
+                    forAll(VPrev, i)
+                    {
+                        V[i] = VTv*gAcc[i];
+                        c[i] = max(c0*gAcc[nCells + i], cMin);
+                    }
+
+                    V.correctBoundaryConditions();
+                    c.correctBoundaryConditions();
+                }
+            }
         }
 
-        updateClosure();   // final consistent q, w, pD for this time level
+        updateClosure();   // final consistent q, w, VD for this time level
 
-        Info<< "outer iters = " << iter << ", residual = " << resid
-            << " (c " << residC << ", p " << residP
+        Info<< "outer iters = " << cdi.outerIter()
+            << ", residual = " << cdi.residual()
+            << " (c " << residC << ", V " << residV
             << ", phiE " << residE << ")";
         if (Rc > 0)
         {
             Info<< ", phiE = " << phiE << " V,"
                 << " I = " << externalCurrent(dt) << " A";
         }
-        Info<< nl << endl;
+        Info<< ", clock = " << runTime.elapsedClockTime() << " s"
+            << ", converged = " << label(cdi.converged()) << nl << endl;
 
         runTime.write();
     }

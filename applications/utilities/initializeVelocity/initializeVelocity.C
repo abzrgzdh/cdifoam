@@ -36,7 +36,8 @@ Description
     (y = 0) and the wall (y = H/2):
 
     \f[
-        u(y) = \frac{3}{2} U_{avg} \left( 1 - \left(\frac{2y}{H}\right)^2 \right)
+        u(y) = \frac{3}{2} U_{avg}
+               \left( 1 - \left(\frac{2y}{H}\right)^2 \right)
     \f]
 
     where H is the full channel height and U_avg the mean velocity. The

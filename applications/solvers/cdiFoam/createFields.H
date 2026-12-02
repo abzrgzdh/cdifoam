@@ -1,3 +1,33 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+-------------------------------------------------------------------------------
+License
+    This file is part of OpenFOAM.
+
+    OpenFOAM is free software: you can redistribute it and/or modify it
+    under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    OpenFOAM is distributed in the hope that it will be useful, but WITHOUT
+    ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+    FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+    for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with OpenFOAM.  If not, see <http://www.gnu.org/licenses/>.
+
+Description
+    Fields and case properties of cdiFoam, read from the time directory and
+    from constant/transportProperties, constant/electrochemicalProperties and
+    system/fvSolution.
+
+\*---------------------------------------------------------------------------*/
+
 Info<< "Reading the field c\n" << endl;
 
 // Concentration of ions in the electrode
@@ -15,14 +45,14 @@ volScalarField c
 );
 
 
-Info<< "Reading the field p\n" << endl;
+Info<< "Reading the field V\n" << endl;
 
 // Electrical potential of the macropore
-volScalarField p
+volScalarField V
 (
     IOobject
     (
-        "p",
+        "V",
         runTime.timeName(),
         mesh,
         IOobject::MUST_READ,
@@ -31,14 +61,14 @@ volScalarField p
     mesh
 );
 
-Info<< "Reading the field pD\n" << endl;
+Info<< "Reading the field VD\n" << endl;
 
-// Donan layer potential
-volScalarField pD
+// Donnan layer potential
+volScalarField VD
 (
     IOobject
     (
-        "pD",
+        "VD",
         runTime.timeName(),
         mesh,
         IOobject::MUST_READ,
@@ -115,7 +145,7 @@ dimensionedScalar Pma
     transportProperties
 );
 
-Info<< "Reading Electro-Chemical Properties: CapSt, VT, F\n" << endl;
+Info<< "Reading Electro-Chemical Properties: Cm, VT, F\n" << endl;
 
 IOdictionary electrochemicalProperties
 (
@@ -131,10 +161,10 @@ IOdictionary electrochemicalProperties
 
 
 // Electrode voltage
-dimensionedScalar EV
+dimensionedScalar VE
 (
-    "EV",
-    Foam::dimElectricPotential,
+    "VE",
+    dimElectricPotential,
     electrochemicalProperties
 );
 
@@ -155,44 +185,42 @@ dimensionedScalar Mu
 );
 
 // Stern layer (or microscopic) Capacitance  [F/m^3]
-dimensionedScalar CapSt
+dimensionedScalar Cm
 (
-    "CapSt",
+    "Cm",
     dimCapacitance / dimVolume,
     electrochemicalProperties
 );
 
-// Faraday Constant  [C/mol]
-const dimensionedScalar F
-(
-    "F",
-    dimElectricCharge / dimMoles,
-    96485
-);
+// Faraday constant [C/mol] (OpenFOAM physicoChemical constants)
+const dimensionedScalar F(constant::physicoChemical::F);
 
 
 // ---------------------------------------------------------------------------
 // Optional entries (plain "key value;" in transportProperties)
 // ---------------------------------------------------------------------------
-const scalar Rc = transportProperties.lookupOrDefault<scalar>("Rc", 0);  // ohm
-const scalar Wdepth
-    = transportProperties.lookupOrDefault<scalar>("W", 0.02);  // m
-const scalar thickness
-    = transportProperties.lookupOrDefault<scalar>
-      ("thickness", 2e-4);  // m, z-extent of the 2D mesh
-const scalar c0
-    = transportProperties.lookupOrDefault<scalar>("c0", 20);  // mol/m3
-const bool resetP = transportProperties.lookupOrDefault<bool>("resetP", false);
 
-const dictionary& cdiDict
-    = mesh.solutionDict().subOrEmptyDict("CDI");
-const label nOuter
-    = cdiDict.lookupOrDefault<label>("nOuter", 30);
-const scalar outerTol = cdiDict.lookupOrDefault<scalar>("outerTol", 1e-6);
+// External (contact) resistance [ohm]
+const scalar Rc = transportProperties.lookupOrDefault<scalar>("Rc", 0);
+
+// Electrode width [m]
+const scalar Wdepth = transportProperties.lookupOrDefault<scalar>("W", 0.02);
+
+// z-extent of the 2D mesh [m]
+const scalar thickness
+    = transportProperties.lookupOrDefault<scalar>("thickness", 2e-4);
+
+// Inlet concentration [mol/m3]
+const scalar c0 = transportProperties.lookupOrDefault<scalar>("c0", 20);
+
+const bool resetV
+    = transportProperties.lookupOrDefault<bool>("resetV", false);
+
+// Lower bound of the concentration in the closure and after the c solve
 const scalar cMin = 1e-9;
 
 // beta = 2 F exp(Mu) / (C_m V_T)   [m3/mol]
-const dimensionedScalar beta("beta", 2*F*Foam::exp(Mu)/(CapSt*VT));
+const dimensionedScalar beta("beta", 2*F*Foam::exp(Mu)/(Cm*VT));
 
 // ---------------------------------------------------------------------------
 // Regions from the cellZones created by blockMesh ("gap" and "electrode")
@@ -243,8 +271,8 @@ for (const label celli : electrodeCells)
 }
 maskE.correctBoundaryConditions();
 
-// Diffusivity of the free solution in the gap [m2/s] (default 2 De, Hemmatifar:
-// De/D = 0.5)
+// Diffusivity of the free solution in the gap [m2/s]
+// (default 2 De, Hemmatifar: De/D = 0.5)
 const dimensionedScalar D
 (
     "D",
@@ -280,33 +308,42 @@ auto makeField = [&](const word& name, const dimensionSet& dims)
     );
 };
 
-volScalarField q(makeField("q", dimConc));  // micropore charge  -c e^mu sinh(x)  [mol/m3]
-volScalarField w(makeField("w", dimConc));  // micropore salt     c e^mu cosh(x)  [mol/m3]
+// Micropore charge  -c e^mu sinh(x)  [mol/m3]
+volScalarField q(makeField("q", dimConc));
+
+// Micropore salt     c e^mu cosh(x)  [mol/m3]
+volScalarField w(makeField("w", dimConc));
+
 volScalarField qOld(makeField("qOld", dimConc));
 volScalarField wOld(makeField("wOld", dimConc));
-volScalarField dqdp(makeField("dqdp", dimConc/dimElectricPotential));  // dq/dp at fixed c
-volScalarField dwdc(makeField("dwdc", dimless));   // dw/dc through the closure
 
-// Restart-consistent potential: p from the stored double-layer state
-//   p = phi_e - dphi_D - (2F/C_m) c e^mu sinh(dphi_D/V_T)
-// For a fresh charge (pD = 0) this gives p = EV in the electrode.
-if (resetP)
+// dq/dp at fixed c
+volScalarField dqdV(makeField("dqdV", dimConc/dimElectricPotential));
+
+// dw/dc through the closure
+volScalarField dwdc(makeField("dwdc", dimless));
+
+// Restart-consistent potential: V from the stored double-layer state
+//   V = phi_e - dphi_D - (2F/C_m) c e^mu sinh(dphi_D/V_T)
+// For a fresh charge (VD = 0) this gives V = VE in the electrode.
+if (resetV)
 {
-    Info<< "Resetting p from pD, c and EV" << endl;
+    Info<< "Resetting V from VD, c and VE" << endl;
 
-    const scalar EVv = EV.value();
+    const scalar VEv = VE.value();
     const scalar VTv = VT.value();
-    const scalar kappa = (2*F/CapSt).value()*Foam::exp(Mu).value();
+    const scalar kappa = (2*F/Cm).value()*Foam::exp(Mu).value();
 
     for (const label i : electrodeCells)
     {
-        p[i] = EVv - pD[i] - kappa*c[i]*Foam::sinh(pD[i]/VTv);
+        V[i] = VEv - VD[i] - kappa*c[i]*Foam::sinh(VD[i]/VTv);
     }
-    p.correctBoundaryConditions();
+    V.correctBoundaryConditions();
 }
 
-// Sensitivity s = dp/dphiE of the linearised charge equation (external circuit).
-// Kept between outer iterations: it changes slowly, so it is only refined.
+// Sensitivity s = dV/dphiE of the linearised charge equation (external
+// circuit). Kept between outer iterations: it changes slowly, so it is only
+// refined.
 volScalarField s
 (
     IOobject
@@ -317,6 +354,6 @@ volScalarField s
         IOobject::NO_READ,
         IOobject::NO_WRITE
     ),
-    p
+    V
 );
 s.primitiveFieldRef() = 0;
