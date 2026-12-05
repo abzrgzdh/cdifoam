@@ -3,6 +3,7 @@ transportCoefficients/transportCoefficients.C
 edlModel/edlModel.C
 edlModel/edlModelNew.C
 edlModel/modifiedDonnan/modifiedDonnan.C
+edlModel/improvedModifiedDonnan/improvedModifiedDonnan.C
 
 externalCircuit/externalCircuit.C
 externalCircuit/externalCircuitNew.C
