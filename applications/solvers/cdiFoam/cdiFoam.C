@@ -28,31 +28,42 @@ Group
     grpCDISolvers
 
 Description
-    Two-dimensional flow-between capacitive deionization (CDI) cell.
-    Macroscopic porous-electrode theory with modified-Donnan micropores
-    (Hemmatifar, Stadermann & Santiago, J. Phys. Chem. C 119 (2015)).
+    Macroscopic porous-electrode model of a capacitive deionization (CDI)
+    cell (Hemmatifar, Stadermann & Santiago, J. Phys. Chem. C 119 (2015)).
 
-    Regions are the cellZones "gap" and "electrode" created by blockMesh
-    (name after the vertex list of each hex block).
+    The solver knows only the two transport equations (doc/formulation.md)
+
+        eps dc/dt + div(u c) - div(Deff grad c) = -mic dw/dt
+        div(Deff c grad V) = V_T mic dq/dt
+
+    with the coefficients eps, mic, Deff assembled zone by zone from
+    constant/transportProperties (zones). Everything that varies between
+    models and cases is behind two run-time selectable interfaces:
+
+      * edlModel (constant/edlProperties): the electric double layer. From c,
+        V and the electrode potential phiS it provides the stored charge q and
+        salt w of the micropores and their derivatives dq/dV, dw/dc
+        (modifiedDonnan: the closure of Hemmatifar et al.).
+      * externalCircuit (constant/circuitProperties): the circuit that fixes
+        the electrode potential phiE, as one scalar equation R(phiE, I, t) = 0
+        (voltageSource: Vext and a series resistance Rc).
 
     Unknowns (top half of the cell, symmetry plane at y = 0)
         c    salt concentration in the gap and in the electrode macropores
         V    ionic potential of the solution
-        VD   Donnan potential drop of the micropores (algebraic closure)
+        plus the state of the double-layer model (VD for modifiedDonnan)
 
     Formulation
       * Fully coupled in time: an outer (Picard / Newton-like) loop over V and
         c inside every time step, no under-relaxation. Storage terms use
         differences of the stored quantities (q - qOld)/dt and (w - wOld)/dt,
         so salt and charge are conserved exactly in the storage terms.
-      * The Donnan potential follows from the algebraic closure
-            phi_e - V = dphi_D + (2F/C_m) c e^mu sinh(dphi_D/V_T)
-        solved per cell with Newton.
-      * Conservative gap/electrode interface: porosity-weighted storage and
-        face diffusivity/conductivity (harmonic interpolation), i.e.
-            p_M De dc/dy|e = D dc/dy|s,   p_M De c dphi/dy|e = D c dphi/dy|s.
-      * Optional external resistor R_c (V_cell = V_ext - I R_c), also in
-        discharge.
+      * Conservative zone interfaces: eps-weighted storage and face
+        diffusivity/conductivity (harmonic interpolation), i.e. the flux of
+        salt and of charge is continuous: Deff,e dc/dy|e = Deff,s dc/dy|s.
+      * The circuit equation is solved inside the outer iteration by a Newton
+        step on phiE with the sensitivity dI/dphiE of the linearised V
+        equation (only if the circuit depends on the current).
 
     Post-processing (Gamma(t), Sigma(t), current, outlet concentration, salt
     balance, micropore counterion field) is done by the function objects
@@ -64,6 +75,9 @@ Description
 #include "fvCFD.H"
 #include "physicoChemicalConstants.H"
 #include "electrochemicalDimensions.H"
+#include "transportCoefficients.H"
+#include "edlModel.H"
+#include "externalCircuit.H"
 #include "cdiControl.H"
 #include "cdiAnderson.H"
 
@@ -71,8 +85,8 @@ int main(int argc, char *argv[])
 {
     argList::addNote
     (
-        "Flow-between CDI cell, 2D porous electrode model with modified "
-        "Donnan micropores."
+        "Porous-electrode CDI cell: unified salt and potential equations "
+        "with run-time selectable double-layer model and external circuit."
     );
 
     #include "setRootCaseLists.H"
@@ -87,55 +101,11 @@ int main(int argc, char *argv[])
 
     #include "createFields.H"
 
-    // Plain numbers for the per-cell kernels, taken once from the
-    // dimensioned inputs
+    // Plain numbers for the kernels, taken once from the dimensioned inputs
     const scalar VTv = VT.value();
-    const scalar eMu = Foam::exp(Mu).value();
-    const scalar betaV = beta.value();
     const scalar Fv = F.value();
 
-    scalar phiE = VE.value();   // electrode potential (changes only if Rc > 0)
-
-    // -----------------------------------------------------------------------
-    // Closure: given V, c, phiE -> dphi_D (Newton), q, w and derivatives
-    // -----------------------------------------------------------------------
-    auto updateClosure = [&]()
-    {
-        for (const label i : electrodeCells)
-        {
-            const scalar ci = max(c[i], cMin);
-            const scalar r  = (phiE - V[i])/VTv;
-            scalar x = VD[i]/VTv;
-
-            for (label it = 0; it < 100; ++it)
-            {
-                const scalar g  = x + betaV*ci*Foam::sinh(x) - r;
-                const scalar gp = 1 + betaV*ci*Foam::cosh(x);
-                scalar dx = -g/gp;
-                dx = max(min(dx, scalar(2)), scalar(-2));  // damp huge steps
-                x += dx;
-
-                if (mag(dx) < 1e-13*(1 + mag(x)))
-                {
-                    break;
-                }
-            }
-
-            const scalar sh = Foam::sinh(x);
-            const scalar ch = Foam::cosh(x);
-            const scalar gp = 1 + betaV*ci*ch;
-
-            VD[i] = VTv*x;
-            q[i] = -ci*eMu*sh;
-            w[i] =  ci*eMu*ch;
-            dqdV[i] =  ci*eMu*ch/(VTv*gp);
-            dwdc[i] =  eMu*(ch + betaV*ci)/gp;
-        }
-
-        VD.correctBoundaryConditions();
-    };
-
-    // External current [A], >0 while charging (VE > 0)
+    // External current [A], >0 while charging
     auto externalCurrent = [&](const scalar dt) -> scalar
     {
         const scalarField dQ
@@ -146,45 +116,26 @@ int main(int argc, char *argv[])
         return -Wdepth*gSum(dQ);
     };
 
-    // Gap cells carry no micropores: VD, q, w and their derivatives stay 0
-    for (label celli = 0; celli < mesh.nCells(); ++celli)
-    {
-        if (maskE[celli] < 0.5)
-        {
-            VD[celli] = 0;
-        }
-    }
-
-    updateClosure();   // consistent initial state (q, w, VD)
+    edl.correct();   // consistent initial state (q, w, state of the model)
 
     // Physical bounds of the electrode potential for the circuit iteration:
-    // between 0 and the larger of VE and the voltage stored in the double
+    // those of the circuit, widened to the voltage stored in the double
     // layers (non-zero when restarting for a discharge)
-    scalar phiELo = min(scalar(0), VE.value());
-    scalar phiEHi = max(scalar(0), VE.value());
+    scalar phiELo = 0, phiEHi = 0;
+    circuit.bounds(runTime.value(), phiELo, phiEHi);
     {
         scalar stored = 0;
         for (const label i : electrodeCells)
         {
-            const scalar x = VD[i]/VTv;
-            stored = max
-            (
-                stored,
-                VD[i] + (2*Fv/Cm.value())*max(c[i], cMin)*eMu*Foam::sinh(x)
-            );
+            stored = max(stored, edl.potentialDrop(i));
         }
         reduce(stored, maxOp<scalar>());
         phiEHi = max(phiEHi, stored);
     }
 
-    Info<< "\nOperating point: VE = " << VE.value() << " V (V_cell = "
-        << 2*VE.value() << " V), Rc = " << Rc << " ohm, c0 = " << c0
-        << " mol/m3" << endl;
-    if (mag(VE.value()) < SMALL)
-    {
-        Info<< "    VE = 0: discharge / short circuit (nothing is driven "
-            << "from a fresh, uncharged state)" << endl;
-    }
+    Info<< "\nOperating point: ";
+    circuit.describe(Info, runTime.value());
+    Info<< ", c0 = " << c0 << " mol/m3" << endl;
 
     Info<< "\nStarting time loop\n" << endl;
 
@@ -197,8 +148,13 @@ int main(int argc, char *argv[])
         const dimensionedScalar& dtDim = runTime.deltaT();
         const scalar dt = dtDim.value();
 
-        qOld = q;
-        wOld = w;
+        edl.storeOldTimes();
+
+        // A circuit that does not depend on the current prescribes phiE
+        if (!circuit.coupled())
+        {
+            setPhiE(circuit.phiE(runTime.value()));
+        }
 
         if (cdi.verbose())
         {
@@ -218,7 +174,7 @@ int main(int argc, char *argv[])
             const scalar phiEPrev = phiE;
 
             // ---- ionic potential (charge balance) --------------------------
-            updateClosure();
+            edl.correct();
             {
                 const volScalarField sigma("sigma", Deff*c);
                 const volScalarField a("a", VT*mic*dqdV/dtDim);
@@ -233,17 +189,18 @@ int main(int argc, char *argv[])
                 );
                 VEqn.solve();
 
-                // ---- external circuit  V_cell = V_ext - I R_c --------------
-                // Scalar equation  phiE = VE - Rc I(phiE)/2  solved by Newton
-                // with the sensitivity of the linearised V equation:
+                // ---- external circuit  R(phiE, I, t) = 0 ----------------------
+                // Scalar equation solved by Newton with the sensitivity of
+                // the linearised V equation:
                 //     (L + a) s = a,  s = dV/dphiE   (s = 0 where V is fixed)
                 //     dI/dphiE = W sum 2F p_m dq/dV (1 - s) A / dt
+                //     dphiE = -R/(dR/dphiE + dR/dI dI/dphiE)
                 // After the step V follows phiE (V += s dphiE).
                 // A plain fixed-point update of phiE diverges:
                 // I ~ Q/dt reacts violently to phiE.
-                if (Rc > 0)
+                if (circuit.coupled())
                 {
-                    updateClosure();  // q for the new V
+                    edl.correct();  // q for the new V
                     const scalar I = externalCurrent(dt);
 
                     const dimensionedScalar oneV
@@ -275,22 +232,27 @@ int main(int argc, char *argv[])
                     reduce(dIdPhi, sumOp<scalar>());
                     dIdPhi *= Wdepth;
 
-                    const scalar rCirc = (VE.value() - 0.5*Rc*I) - phiE;
+                    scalar R = 0, dRdPhiE = 0, dRdI = 0;
+                    circuit.residual
+                    (
+                        runTime.value(), phiE, I, R, dRdPhiE, dRdI
+                    );
+
                     const scalar phiENew = max
                     (
                         phiELo,
-                        min(phiEHi, phiE + rCirc/(1 + 0.5*Rc*dIdPhi))
+                        min(phiEHi, phiE - R/(dRdPhiE + dRdI*dIdPhi))
                     );
                     const scalar dPhi = phiENew - phiE;
 
                     V.primitiveFieldRef() += s.primitiveField()*dPhi;
                     V.correctBoundaryConditions();
-                    phiE = phiENew;
+                    setPhiE(phiENew);
                 }
             }
 
             // ---- salt balance ----------------------------------------------
-            updateClosure();
+            edl.correct();
             {
                 const volScalarField cCoeff("cCoeff", eps + mic*dwdc);
                 const volScalarField cSrc
@@ -383,13 +345,13 @@ int main(int argc, char *argv[])
             }
         }
 
-        updateClosure();   // final consistent q, w, VD for this time level
+        edl.correct();   // final consistent q, w and state for this time level
 
         Info<< "outer iters = " << cdi.outerIter()
             << ", residual = " << cdi.residual()
             << " (c " << residC << ", V " << residV
             << ", phiE " << residE << ")";
-        if (Rc > 0)
+        if (circuit.coupled())
         {
             Info<< ", phiE = " << phiE << " V,"
                 << " I = " << externalCurrent(dt) << " A";

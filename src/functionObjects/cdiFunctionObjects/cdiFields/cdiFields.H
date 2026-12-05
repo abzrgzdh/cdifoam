@@ -31,7 +31,10 @@ Description
     Writes derived fields of a cdiFoam run:
 
         cmCounter   counterion concentration in the micropores
-                    c e^mu exp(VD/VT)  [mol/m3]  (electrode only; VE > 0)
+                    w - q  [mol/m3]  (electrode only; charging, phiS > V)
+
+    with the stored salt w and charge q of the double-layer model, registered
+    by cdiFoam. For the modified-Donnan model w - q = c e^mu exp(VD/VT).
 
     Normalised by c0 this is the quantity of Hemmatifar SI Fig. S4. The field
     is registered, so list this function object before any function object
@@ -43,7 +46,6 @@ Usage
     {
         type            cdiFields;
         libs            (cdiFunctionObjects);
-        electrodeZone   electrode;
         writeField      false;      // true: write cmCounter to time dirs
         writeControl    runTime;
         writeInterval   30;
@@ -56,7 +58,6 @@ Usage
 
 #include "fvMeshFunctionObject.H"
 #include "volFields.H"
-#include "cdiProperties.H"
 
 namespace Foam
 {
@@ -69,10 +70,7 @@ class cdiFields
 {
     // Private Data
 
-        cdiProperties p_;
-
-        word electrodeZoneName_;
-
+        //- Cells of the electrode (maskE > 0.5)
         labelList electrodeCells_;
 
         //- Write the field to the time directory (otherwise it is only kept in
@@ -86,7 +84,7 @@ class cdiFields
 
     // Private Member Functions
 
-        //- Recompute cmCounter from c and VD
+        //- Recompute cmCounter from w and q
         void update();
 
 

@@ -1,9 +1,9 @@
 /*---------------------------------------------------------------------------*\
   =========                 |
-  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | Website:  https://openfoam.org
-    \\  /    A nd           | Version:  8
-     \\/     M anipulation  |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | Website:  https://openfoam.org
+    \  /    A nd           | Version:  8
+     \/     M anipulation  |
 \*---------------------------------------------------------------------------*/
 FoamFile
 {
@@ -15,28 +15,48 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Diffusivity in Electrode
-De              De [0 2 -1 0 0 0 0] 0.95e-09;
+// Unified transport equations of cdiFoam (doc/formulation.md):
+//
+//   eps dc/dt + div(u c) - div(Deff grad c) = -mic dw/dt
+//   div(Deff c grad V)                      =  VT mic dq/dt
+//
+// The coefficients eps (porosity), Deff (effective diffusivity of salt and
+// charge) and mic (micropore fraction) are given zone by zone in 'zones'.
 
-// Diffusivity in the gap (free solution) [m^2/s]; De/D = 0.5 (optional, default 2*De)
-D               1.9e-09;
+// Thermal voltage kT/e [V]
+VT              25.85e-3;
 
-// Name of the electrode cellZone (blockMeshDict); default "electrode"
-electrodeZone   electrode;
+// ---- Hemmatifar et al. (2015), Table 1 ------------------------------------ //
 
-// Micro- and macropore porosity of the electrode
-Pmi              Pmi [0 0 0 0 0 0 0] 0.3;
-Pma              Pma [0 0 0 0 0 0 0] 0.4;
+D               1.9e-09;    // gap: free-solution diffusivity [m2/s]
+De              0.95e-09;   // electrode: diffusivity in the macropores [m2/s]
+pM              0.4;        // electrode: macroporosity
+pm              0.3;        // electrode: microporosity
 
-// ---- cdiFoam v2 options (plain numbers) ----------------------------------- //
+// Every cell must be in exactly one of these cellZones (blockMeshDict).
+// The zone named by 'electrodeZone' in edlProperties needs a microporosity,
+// the others must not have one.
+zones
+{
+    gap
+    {
+        porosity        1;
+        Deff            $D;
+    }
 
-// Start-up: V = VE - VD - (2F/Cm) c e^Mu sinh(VD/VT) in the electrode.
-// Keep 'true' for charge and discharge.
+    electrode
+    {
+        porosity        $pM;
+        Deff            ${{ $pM * $De }};   // p_M De
+        microporosity   $pm;
+    }
+}
+
+// ---- cdiFoam options (plain numbers) -------------------------------------- //
+
+// Start-up: V = phiE - (potential drop of the stored double-layer state) in
+// the electrode. Keep 'true' for charge and discharge.
 resetV          true;
-
-// External series resistance [ohm]. 0 = ideal voltage source.
-// Hemmatifar et al. (2015), Table 1: 4.7
-Rc              4.7;
 
 W               0.02;       // electrode width [m] (into the page)
 thickness       2e-4;       // z-extent of the 2D mesh [m] (blockMeshDict: +-0.1 mm)

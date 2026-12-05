@@ -39,8 +39,6 @@ namespace functionObjects
 }
 }
 
-static const Foam::scalar cMin = 1e-9;
-
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
 Foam::functionObjects::cdiDiagnostics::cdiDiagnostics
@@ -52,7 +50,6 @@ Foam::functionObjects::cdiDiagnostics::cdiDiagnostics
 :
     fvMeshFunctionObject(name, runTime, dict),
     writeFile(obr_, name, typeName, dict),
-    electrodeZoneName_("electrode"),
     outletName_("outlet"),
     lastIndex_(-1),
     GammaOut_(0),
@@ -74,33 +71,15 @@ bool Foam::functionObjects::cdiDiagnostics::read(const dictionary& dict)
     fvMeshFunctionObject::read(dict);
     writeFile::read(dict);
 
-    electrodeZoneName_ = dict.getOrDefault<word>("electrodeZone", "electrode");
     outletName_ = dict.getOrDefault<word>("outletPatch", "outlet");
 
     p_.read(mesh_, dict);
-
-    const label zoneID = mesh_.cellZones().findZoneID(electrodeZoneName_);
-    if (zoneID < 0)
-    {
-        FatalErrorInFunction
-            << "cellZone '" << electrodeZoneName_ << "' not found. Available: "
-            << mesh_.cellZones().names() << nl
-            << exit(FatalError);
-    }
-    electrodeCells_ = mesh_.cellZones()[zoneID];
 
     if (mesh_.boundaryMesh().findPatchID(outletName_) < 0)
     {
         FatalErrorInFunction
             << "patch '" << outletName_ << "' not found" << nl
             << exit(FatalError);
-    }
-
-    eps_.setSize(mesh_.nCells());
-    eps_ = 1.0;
-    for (const label celli : electrodeCells_)
-    {
-        eps_[celli] = p_.Pma;
     }
 
     if (Pstream::master())
@@ -146,10 +125,11 @@ void Foam::functionObjects::cdiDiagnostics::state
 ) const
 {
     const volScalarField& c = lookupObject<volScalarField>("c");
-    const volScalarField& VD = lookupObject<volScalarField>("VD");
-
-    const scalar eMu = Foam::exp(p_.Mu);
-    const scalar w0 = p_.c0*eMu;
+    const volScalarField& qField = lookupObject<volScalarField>("q");
+    const volScalarField& wField = lookupObject<volScalarField>("w");
+    const volScalarField& w0Field = lookupObject<volScalarField>("w0");
+    const volScalarField& eps = lookupObject<volScalarField>("eps");
+    const volScalarField& mic = lookupObject<volScalarField>("mic");
     const scalarField& V = mesh_.V();
 
     q.setSize(mesh_.nCells());
@@ -159,20 +139,17 @@ void Foam::functionObjects::cdiDiagnostics::state
 
     for (const label i : electrodeCells_)
     {
-        const scalar ci = max(c[i], cMin);
-        const scalar x = VD[i]/p_.VT;
         const scalar area = V[i]/p_.thickness;
 
-        q[i] = -ci*eMu*Foam::sinh(x);
-        const scalar w = ci*eMu*Foam::cosh(x);
+        q[i] = qField[i];
 
-        sumVol += 2*p_.Pmi*(w - w0)*area;
-        sumQ += 2*p_.F*p_.Pmi*q[i]*area;
+        sumVol += 2*mic[i]*(wField[i] - w0Field[i])*area;
+        sumQ += 2*p_.F*mic[i]*q[i]*area;
     }
 
     forAll(c, i)
     {
-        sumInv += eps_[i]*(c[i] - p_.c0)*V[i]/p_.thickness;
+        sumInv += eps[i]*(c[i] - p_.c0)*V[i]/p_.thickness;
     }
 
     reduce(sumVol, sumOp<scalar>());
@@ -190,10 +167,28 @@ void Foam::functionObjects::cdiDiagnostics::state
 
 bool Foam::functionObjects::cdiDiagnostics::initialise()
 {
-    if (!foundObject<volScalarField>("c") || !foundObject<volScalarField>("VD"))
+    // Fields registered by cdiFoam
+    const wordList required({"c", "q", "w", "w0", "eps", "mic", "maskE"});
+
+    for (const word& name : required)
     {
-        return false;       // retry on the first update
+        if (!foundObject<volScalarField>(name))
+        {
+            return false;       // retry on the first update
+        }
     }
+
+    const volScalarField& maskE = lookupObject<volScalarField>("maskE");
+
+    DynamicList<label> cells;
+    forAll(maskE, celli)
+    {
+        if (maskE[celli] > 0.5)
+        {
+            cells.append(celli);
+        }
+    }
+    electrodeCells_ = cells;
 
     state(qPrev_, GammaVol_, GammaInv_, Sigma_);
 
@@ -229,10 +224,11 @@ void Foam::functionObjects::cdiDiagnostics::update()
     // (one half cell)
     {
         const scalarField& V = mesh_.V();
+        const volScalarField& mic = lookupObject<volScalarField>("mic");
         scalar dQ = 0;
         for (const label i : electrodeCells_)
         {
-            dQ += 2*p_.F*p_.Pmi*(q[i] - qPrev_[i])/dt*V[i]/p_.thickness;
+            dQ += 2*p_.F*mic[i]*(q[i] - qPrev_[i])/dt*V[i]/p_.thickness;
         }
         reduce(dQ, sumOp<scalar>());
         I_ = -p_.W*dQ;

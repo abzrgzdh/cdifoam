@@ -1,15 +1,14 @@
 /*--------------------------------*- C++ -*----------------------------------*\
   cdiFields function object (src/functionObjects/cdiFunctionObjects).
-  cmCounter = c exp(Mu) exp(VD/VT) [mol/m3] (electrode only, VE > 0), kept in the
-  registry so that sampleMidline can sample it (writeField true also writes it).
+  cmCounter = w - q [mol/m3] (micropore counterion concentration; electrode only,
+  charging; = c exp(muAtt) exp(VD/VT) for modifiedDonnan), kept in the registry so
+  that sampleMidline can sample it (writeField true also writes it).
 \*---------------------------------------------------------------------------*/
 
 cdiFields
 {
     type            cdiFields;
     libs            (cdiFunctionObjects);
-
-    electrodeZone   electrode;
 
     writeField      false;          // true: write cmCounter to the time directories
 

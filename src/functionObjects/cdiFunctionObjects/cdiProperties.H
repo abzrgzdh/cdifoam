@@ -25,13 +25,16 @@ Class
     Foam::functionObjects::cdiProperties
 
 Description
-    Parameters shared by the CDI function objects. Read from
-    constant/transportProperties and constant/electrochemicalProperties (the
-    files used by cdiFoam); every entry can be overridden in the dictionary of
+    Parameters shared by the CDI function objects: the normalisation and the
+    geometry of the diagnostics. Read from constant/transportProperties (the
+    file used by cdiFoam); every entry can be overridden in the dictionary of
     the function object.
 
-    transportProperties:          Pmi Pma  and optional  c0 W thickness mtot Mw
-    electrochemicalProperties:    VT Mu
+    transportProperties:    optional  c0 W thickness mtot Mw
+
+    The porosities, the storage factor, the double-layer state and the
+    stored charge and salt are not read here: cdiFoam registers the fields
+    eps, mic, maskE, q, w and w0, which the function objects look up.
 \*---------------------------------------------------------------------------*/
 
 #ifndef cdiProperties_H
@@ -50,15 +53,11 @@ namespace functionObjects
 
 struct cdiProperties
 {
-    scalar Pmi = 0.3;          // micropore porosity p_m
-    scalar Pma = 0.4;          // macropore porosity p_M
     scalar c0 = 20;            // inlet concentration [mol/m3]
     scalar W = 0.02;           // electrode width [m]
     scalar thickness = 2e-4;   // z-extent of the 2D mesh [m]
     scalar mtot = 1.42e-3;     // dry mass of both electrodes [kg]
     scalar Mw = 74.55e-3;      // salt molar mass [kg/mol]
-    scalar VT = 25.85e-3;      // thermal voltage [V]
-    scalar Mu = 1.5;           // non-electrostatic adsorption parameter
 
     // Faraday constant [C/mol] (OpenFOAM physicoChemical constants)
     scalar F = constant::physicoChemical::F.value();
@@ -77,30 +76,7 @@ struct cdiProperties
                 false
             )
         );
-        IOdictionary ec
-        (
-            IOobject
-            (
-                "electrochemicalProperties",
-                mesh.time().constant(),
-                mesh,
-                IOobject::MUST_READ,
-                IOobject::NO_WRITE,
-                false
-            )
-        );
-
-        // required entries: function-object dictionary, else the case files
-        auto required = [&](const word& key, const dictionary& d) -> scalar
-        {
-            if (fo.found(key))
-            {
-                return fo.get<scalar>(key);
-            }
-
-            return dimensionedScalar(key, dimless, d).value();
-        };
-        // optional entries: function-object dictionary, case file, default
+        // entries: function-object dictionary, case file, default
         auto optional = [&](const word& key, scalar def) -> scalar
         {
             if (fo.found(key))
@@ -110,11 +86,6 @@ struct cdiProperties
 
             return tp.lookupOrDefault<scalar>(key, def);
         };
-
-        Pmi = required("Pmi", tp);
-        Pma = required("Pma", tp);
-        VT  = required("VT", ec);
-        Mu  = required("Mu", ec);
 
         c0        = optional("c0", c0);
         W         = optional("W", W);

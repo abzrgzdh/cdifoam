@@ -38,10 +38,11 @@ Description
         I_ext      external current                         [A]
         balance    Gamma_vol + Gamma_inv - Gamma_out        [mg/g]
 
-    All per total dry electrode mass (both electrodes, as in the paper). The
-    solver fields c, VD and phi are taken from the registry; the stored salt
-    and charge are recomputed from c and VD:
-        w = c e^mu cosh(VD/VT),   q = -c e^mu sinh(VD/VT).
+    All per total dry electrode mass (both electrodes, as in the paper). They
+    are computed from fields that cdiFoam registers, whatever the double-layer
+    model: c, phi, the stored charge q and salt w of the micropores, w0 (salt
+    of the uncharged electrode at the inlet concentration), the storage
+    factor eps, the micropore fraction mic and the electrode indicator maskE.
 
     Gamma_out is initialised from the stored salt, so the balance starts at
     zero also after a restart.
@@ -52,7 +53,6 @@ Usage
     {
         type            cdiDiagnostics;
         libs            (cdiFunctionObjects);
-        electrodeZone   electrode;     // cellZone of the electrode
         outletPatch     outlet;
         writeControl    timeStep;
         writeInterval   1;
@@ -83,14 +83,10 @@ class cdiDiagnostics
 
         cdiProperties p_;
 
-        word electrodeZoneName_;
         word outletName_;
 
-        //- Cells of the electrode zone
+        //- Cells of the electrode (maskE > 0.5)
         labelList electrodeCells_;
-
-        //- Storage factor: 1 in the gap, p_M in the electrode
-        scalarField eps_;
 
         //- Micropore charge at the previous time step [mol/m3]
         scalarField qPrev_;

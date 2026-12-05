@@ -53,21 +53,23 @@ def read_entry(path, key, default=None):
 
 
 def case_parameters(case, args):
-    ec = Path(case) / "constant/electrochemicalProperties"
+    cp = Path(case) / "constant/circuitProperties"
+    edl = Path(case) / "constant/edlProperties"
     tp = Path(case) / "constant/transportProperties"
     p = dict(
-        VE=read_entry(ec, "VE", 0.5),
-        VT=read_entry(ec, "VT", 25.85e-3),
-        Cm=read_entry(ec, "Cm", 150e6),
-        mu=read_entry(ec, "Mu", 1.5),
+        # electrode potential = half of the external (cell) voltage
+        VE=0.5 * read_entry(cp, "Vext", 1.0),
+        VT=read_entry(tp, "VT", 25.85e-3),
+        Cm=read_entry(edl, "Cm", 150e6),
+        mu=read_entry(edl, "muAtt", 1.5),
         De=read_entry(tp, "De", 0.95e-9),
-        pm=read_entry(tp, "Pmi", 0.3),
-        pM=read_entry(tp, "Pma", 0.4),
+        pm=read_entry(tp, "pm", 0.3),
+        pM=read_entry(tp, "pM", 0.4),
         c0=read_entry(tp, "c0", 20.0),
         W=read_entry(tp, "W", 0.02),
         mtot=read_entry(tp, "mtot", 1.42e-3),
         Mw=read_entry(tp, "Mw", 74.55e-3),
-        Rc=read_entry(tp, "Rc", 0.0),
+        Rc=read_entry(cp, "Rc", 0.0),
         Le=0.68e-3,
         L=0.1,
     )
@@ -215,7 +217,7 @@ def main():
                     help="diagnostics directory or file (default postProcessing/cdiDiagnostics)")
     ap.add_argument("--log", action="append", default=[],
                     help="solver log(s) for the outer-iteration statistics (repeatable), e.g. log.cdiFoam.adsorption")
-    ap.add_argument("--VE", type=float, default=None, help="charge electrode potential [V] (default: constant/electrochemicalProperties)")
+    ap.add_argument("--VE", type=float, default=None, help="charge electrode potential = Vext/2 [V] (default: constant/circuitProperties)")
     ap.add_argument("--Le", type=float, default=None, help="electrode thickness [m] (default 0.68e-3)")
     ap.add_argument("--L", type=float, default=None, help="electrode length [m] (default 0.1)")
     ap.add_argument("--t-charge", type=float, default=None,
@@ -283,7 +285,7 @@ def main():
     eq0 = donnan_equilibrium(p, p["VE"])
     report("response", np.max(d["gamma_vol"]) > 0.01 * eq0["gamma"],
            f"max Gamma_vol = {np.max(d['gamma_vol']):.3g} mg/g (a charge at VE = {p['VE']} V should reach about "
-           f"{eq0['gamma']:.1f}); if ~0 check VE in constant/electrochemicalProperties")
+           f"{eq0['gamma']:.1f}); if ~0 check Vext in constant/circuitProperties")
     finite = all(
         np.all(np.isfinite(v))
         for k, v in d.items()

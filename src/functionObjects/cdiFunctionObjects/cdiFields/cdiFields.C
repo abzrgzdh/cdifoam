@@ -50,7 +50,6 @@ Foam::functionObjects::cdiFields::cdiFields
 )
 :
     fvMeshFunctionObject(name, runTime, dict),
-    electrodeZoneName_("electrode"),
     writeField_(false)
 {
     read(dict);
@@ -64,19 +63,20 @@ bool Foam::functionObjects::cdiFields::read(const dictionary& dict)
 {
     fvMeshFunctionObject::read(dict);
 
-    electrodeZoneName_ = dict.getOrDefault<word>("electrodeZone", "electrode");
-    p_.read(mesh_, dict);
     writeField_ = dict.getOrDefault<bool>("writeField", false);
 
-    const label zoneID = mesh_.cellZones().findZoneID(electrodeZoneName_);
-    if (zoneID < 0)
+    // The electrode indicator is registered by cdiFoam
+    const volScalarField& maskE = lookupObject<volScalarField>("maskE");
+
+    DynamicList<label> cells;
+    forAll(maskE, celli)
     {
-        FatalErrorInFunction
-            << "cellZone '" << electrodeZoneName_ << "' not found. Available: "
-            << mesh_.cellZones().names() << nl
-            << exit(FatalError);
+        if (maskE[celli] > 0.5)
+        {
+            cells.append(celli);
+        }
     }
-    electrodeCells_ = mesh_.cellZones()[zoneID];
+    electrodeCells_ = cells;
 
     if (!cmPtr_)
     {
@@ -106,16 +106,14 @@ bool Foam::functionObjects::cdiFields::read(const dictionary& dict)
 
 void Foam::functionObjects::cdiFields::update()
 {
-    const volScalarField& c = lookupObject<volScalarField>("c");
-    const volScalarField& VD = lookupObject<volScalarField>("VD");
+    const volScalarField& q = lookupObject<volScalarField>("q");
+    const volScalarField& w = lookupObject<volScalarField>("w");
 
     volScalarField& cm = cmPtr_.ref();
 
-    const scalar eMu = Foam::exp(p_.Mu);
-
     for (const label i : electrodeCells_)
     {
-        cm[i] = c[i]*eMu*Foam::exp(VD[i]/p_.VT);
+        cm[i] = w[i] - q[i];
     }
     cm.correctBoundaryConditions();
 }
