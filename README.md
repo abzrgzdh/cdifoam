@@ -1,7 +1,8 @@
 # cdifoam
 
-OpenFOAM code for **capacitive deionization (CDI)** in a flow-between cell:
-a two-dimensional macroscopic porous-electrode model with modified-Donnan (mD) micropores, after
+OpenFOAM code for **capacitive deionization (CDI)**: a macroscopic porous-electrode model with
+run-time selectable electric-double-layer (EDL) model and external circuit. The reference case is a
+flow-between cell with modified-Donnan (mD) micropores, after
 
 - A. Hemmatifar, M. Stadermann, J. G. Santiago, *Two-Dimensional Porous Electrode Model for Capacitive
   Deionization*, J. Phys. Chem. C **119** (2015) 24681. (reference model and validation data)
@@ -20,12 +21,16 @@ Per cell of the top half of the cell (symmetry plane at `y = 0`):
 |-------|---------|
 | `c`   | salt concentration in the gap and electrode macropores [mol/m3] |
 | `V`   | ionic potential of the solution [V] |
-| `VD`  | Donnan potential drop of the micropores [V] (algebraic closure, in the electrode only) |
+| `VD`  | state of the `modifiedDonnan` model: Donnan potential drop of the micropores [V] (electrode only) |
 
-- Micropore closure: `phi_e - V = dphi_D + (2F/C_m) c e^mu sinh(dphi_D/V_T)`; stored charge `q = -c e^mu sinh(dphi_D/V_T)`, stored salt `w = c e^mu cosh(dphi_D/V_T)`.
-- Charge balance `div(p_M De c grad V) = V_T p_m dq/dt`, salt balance `eps dc/dt + div(u c) - div(Deff grad c) = -p_m dw/dt` (porosity-weighted, conservative gap/electrode interface).
+- The solver solves two unified equations, zone by zone (see [`doc/formulation.md`](doc/formulation.md)):
+  salt `eps dc/dt + div(u c) - div(Deff grad c) = -mic dw/dt`, charge `div(Deff c grad V) = V_T mic dq/dt`
+  (porosity-weighted, conservative zone interfaces). `eps`, `Deff`, `mic` come from `zones` in `constant/transportProperties`.
+- The EDL closure (`q`, `w`, `dq/dV`, `dw/dc` from `c`, `V` and the electrode potential) is a run-time selectable `edlModel`
+  (`constant/edlProperties`; now `modifiedDonnan`: `phi_e - V = dphi_D + (2F/C_m) c e^mu sinh(dphi_D/V_T)`).
+- The external circuit is a run-time selectable `externalCircuit` (`constant/circuitProperties`; now `voltageSource`:
+  `V_cell = Vext - Rc I`), one scalar equation `R(phiE, I, t) = 0` solved inside the outer iteration.
 - Time stepping: fully coupled outer iteration per time step, no under-relaxation (see `CDI` in `fvSolution`).
-- Optional external resistor `Rc` (`V_cell = V_ext - I Rc`).
 
 Post-processing is done by function objects (library `cdiFunctionObjects`, called from `controlDict`):
 `cdiDiagnostics` (flux-weighted outlet concentration, `Gamma(t)` [mg/g] from the micropore volume and from the outflow balance, `Sigma(t)` [C/g], current, global salt balance) and `cdiFields` (micropore counterion concentration).
@@ -42,7 +47,7 @@ Developed on macOS (Apple clang).
 ./Allwmake
 ```
 
-builds the function-object library into `$FOAM_USER_LIBBIN` and `initializeVelocity` and `cdiFoam` into `$FOAM_USER_APPBIN`.
+builds the model library `cdiModels` and the function-object library into `$FOAM_USER_LIBBIN` and `initializeVelocity` and `cdiFoam` into `$FOAM_USER_APPBIN`.
 
 ## Run
 
@@ -61,7 +66,10 @@ See `tutorials/hemmatifar2015/README.md` for the settings.
 applications/
   solvers/cdiFoam/                        solver
   utilities/initializeVelocity/           plane-Poiseuille velocity + phi
+src/cdiModels/                            library: transportCoefficients, edlModel (modifiedDonnan),
+                                          externalCircuit (voltageSource)
 src/functionObjects/cdiFunctionObjects/   cdiDiagnostics, cdiFields
+doc/formulation.md                        the equations, the interfaces, the dictionaries
 tutorials/hemmatifar2015/                 Allrun, Allrun.pre, Allrun.init, Allclean
 Allwmake
 ```
