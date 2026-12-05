@@ -2,4 +2,8 @@ edlModel/edlModel.C
 edlModel/edlModelNew.C
 edlModel/modifiedDonnan/modifiedDonnan.C
 
+externalCircuit/externalCircuit.C
+externalCircuit/externalCircuitNew.C
+externalCircuit/voltageSource/voltageSource.C
+
 LIB = $(FOAM_USER_LIBBIN)/libcdiModels
