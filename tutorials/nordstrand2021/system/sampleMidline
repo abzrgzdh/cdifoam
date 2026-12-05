@@ -1,0 +1,39 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  Profiles across the cell at x = L/2 (electrode x = 12.5 ... 112.5 mm).
+  Use with the written time directories:
+
+      postProcess -func sampleMidline -time '0:'
+
+  Output: postProcessing/sampleMidline/<time>/midLine_*.xy
+  columns: y [m], then the fields in the order of 'fields' below.
+  Profiles of the ion-starved electrode (Nordstrand & Dutta 2022, Fig. 4c).
+\*---------------------------------------------------------------------------*/
+
+type            sets;
+libs            (sampling);
+// sampled every 30 s of simulated time (independent of the field write interval)
+writeControl    runTime;
+writeInterval   30;
+
+// cellPoint: linear inside the cells (cell = piecewise constant "staircase" profiles)
+interpolationScheme cellPoint;
+setFormat       raw;
+
+fields          (c V VD cmCounter);
+
+sets
+(
+    midLine
+    {
+        type    uniform;
+        axis    y;
+        // x = 62.5 mm is exactly a face between processors of a 4-way x decomposition
+        // (points on processor faces are lost); the 10 um offset avoids that.
+        // y: from just above the symmetry plane to just below the collector.
+        start   (0.06251 1e-6     0);
+        end     (0.06251 1.079e-3 0);
+        nPoints 432;
+    }
+);
+
+// ************************************************************************* //

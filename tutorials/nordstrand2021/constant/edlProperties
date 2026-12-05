@@ -1,0 +1,43 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | Website:  https://openfoam.org
+    \  /    A nd           | Version:  8
+     \/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      edlProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Electric double layer of the porous electrode (src/cdiModels/edlModel)
+
+// cellZone in which the double-layer closure is solved
+electrodeZone       electrode;
+
+// improvedModifiedDonnan: improved modified Donnan micropores (the attraction
+// mu_att = E/w depends on the salt stored in the micropores) with the
+// charge-dependent Stern capacitance C_m = Cm0 + alpha q^2 (the SmD model).
+doubleLayerModel    improvedModifiedDonnan;
+
+// Nordstrand & Dutta, Nano Select 3 (2022) 1021, Table 1 (SmD), for the
+// microporosity pm = 0.3 of constant/transportProperties. The equilibrium
+// charge and adsorption (Fig. 6) fix these three numbers for a given pm:
+// change pm and they must be fitted again.
+improvedModifiedDonnanCoeffs
+{
+    // Micropore volumetric capacitance at zero charge [F/m^3]
+    Cm0     146e6;
+    // Image-force energy [mol/m^3] (= mM): mu_att = E/w
+    E       10;
+    // Capacitance increase with the charge squared [F m^3/mol^2]
+    // (= F/(m^3 mM^2)); 0 gives the imD model with a constant capacitance
+    alpha   278;
+}
+
+// ************************************************************************* //

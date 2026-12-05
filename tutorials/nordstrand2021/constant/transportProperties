@@ -1,0 +1,73 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | Website:  https://openfoam.org
+    \  /    A nd           | Version:  8
+     \/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      transportProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Unified transport equations of cdiFoam (doc/formulation.md):
+//
+//   eps dc/dt + div(u c) - div(Deff grad c) = -mic dw/dt
+//   div(Deff c grad V)                      =  VT mic dq/dt
+//
+// The coefficients eps (porosity), Deff (effective diffusivity of salt and
+// charge) and mic (micropore fraction) are given zone by zone in 'zones'.
+
+// Thermal voltage kT/e [V]
+VT              25.85e-3;
+
+// ---- Nordstrand & Dutta (2022), Table 1 (cell of Hemmatifar et al., 2015) -- //
+
+D               1.9e-09;    // gap: free-solution diffusivity [m2/s]
+De              0.95e-09;   // electrode: diffusivity in the macropores [m2/s] (D/tau, tau = 2)
+pTot            0.7;        // electrode: total porosity
+
+// Microporosity: Table 1 gives 0.3 and the equilibrium parameters of
+// edlProperties belong to it. The paper fits pm to time-series data (0.55 in
+// its Fig. 7, 0.4 V only) and then fits the equilibrium parameters again;
+// those values are not in the paper. pM = pTot - pm follows pm.
+pm              0.3;
+pM              ${{ $pTot - $pm }};
+
+// Every cell must be in exactly one of these cellZones (blockMeshDict).
+// The zone named by 'electrodeZone' in edlProperties needs a microporosity,
+// the others must not have one.
+zones
+{
+    gap
+    {
+        porosity        1;
+        Deff            $D;
+    }
+
+    electrode
+    {
+        porosity        $pM;
+        Deff            ${{ $pM * $De }};   // p_M De
+        microporosity   $pm;
+    }
+}
+
+// ---- cdiFoam options (plain numbers) -------------------------------------- //
+
+// Start-up: V = phiE - (potential drop of the stored double-layer state) in
+// the electrode. Keep 'true' for charge and discharge.
+resetV          true;
+
+W               0.02;       // electrode width [m] (into the page)
+thickness       2e-4;       // z-extent of the 2D mesh [m] (blockMeshDict: +-0.1 mm)
+c0              20;         // inlet concentration [mol/m^3]
+mtot            1.42e-3;    // dry mass of both electrodes [kg]
+Mw              74.55e-3;   // KCl molar mass [kg/mol]
+
+// ************************************************************************* //

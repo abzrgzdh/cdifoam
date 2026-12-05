@@ -1,0 +1,19 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  cdiDiagnostics function object (src/functionObjects/cdiFunctionObjects).
+  Output: postProcessing/cdiDiagnostics/<startTime>/cdiDiagnostics.dat
+  Parameters (c0, W, thickness, mtot, Mw) are read from
+  constant/transportProperties; any of them can be overridden here.
+\*---------------------------------------------------------------------------*/
+
+cdiDiagnostics
+{
+    type            cdiDiagnostics;
+    libs            (cdiFunctionObjects);
+
+    outletPatch     outlet;
+
+    writeControl    timeStep;
+    writeInterval   1;
+}
+
+// ************************************************************************* //

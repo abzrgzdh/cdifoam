@@ -1,0 +1,22 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+. ${WM_PROJECT_DIR:?}/bin/tools/RunFunctions        # Tutorial run functions
+#------------------------------------------------------------------------------
+# Field initialisation. Needs the mesh (Allrun.pre).
+
+# macOS: make the user libraries visible to dynamicCode / user applications
+if [ "$(uname)" = "Darwin" ]
+then
+    export DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH}:${FOAM_LIBBIN}:${FOAM_USER_LIBBIN}"
+fi
+
+restore0Dir
+
+# Plane Poiseuille profile in the gap zone (mean Uavg, max 1.5*Uavg); also writes phi
+# H = full gap height [m], Uavg = mean velocity [m/s]
+runApplication initializeVelocity -time 0 -H 0.8e-3 -Uavg 4.38e-4
+
+# Regions are the cellZones "gap" / "electrode" made by blockMesh.
+# V is initialised by the solver itself (resetV true in constant/transportProperties)
+
+#------------------------------------------------------------------------------

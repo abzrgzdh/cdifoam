@@ -1,0 +1,66 @@
+/*--------------------------------*-------*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  8
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      controlDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+#include "myvars.h"
+
+application         cdiFoam;
+
+startFrom           latestTime;
+// startTime        0;
+
+stopAt              endTime;
+// Hemmatifar Fig. 4 and Nordstrand Figs. 7-8: charge for 2 h (t* = 14.4), discharge until t* = 28, t* = t De/Le^2 (tau = 486.7 s).
+// Allrun sets endTime for each stage (7010 s charge = 14.4 tau, 13630 s discharge = 28 tau).
+endTime             7010;
+
+deltaT              $ts; // 0.0285;
+
+// Checkpoints for ./Allrun -resume: a time directory every 30 min of WALL-CLOCK time, the
+// two latest are kept. cdiFoam also writes endTime itself (needed to start the discharge).
+// Profiles and integral diagnostics come from function objects with their own controls.
+writeControl        clockTime;
+writeInterval       1800;
+// writeControl        timeStep;                      // original: a time directory every ~30 s
+// writeInterval       #calc "std::floor(30 / $ts)";
+
+purgeWrite          2;
+writeFormat         ascii;
+writePrecision      12;
+writeCompression    off;
+
+timeFormat          general;
+timePrecision       12;
+
+runTimeModifiable   true;
+
+functions
+{
+    // Print percentage through run
+    #include        "printFracRun"
+
+    // Integral diagnostics every time step (library cdiFunctionObjects):
+    // Gamma(t), Sigma(t), current, flux-weighted outlet concentration, salt balance
+    #include        "cdiDiagnostics"
+
+    // Micropore counterion concentration (SI Fig. S4), kept in the registry for sampling
+    #include        "cdiFields"
+
+    // Profiles across the cell at x = L/2 every 30 s of simulated time (also in
+    // parallel); must come after cdiFields (it samples cmCounter). Used by plotProfiles.py
+    #includeFunc    sampleMidline
+}
+
+// ************************************************************************* //

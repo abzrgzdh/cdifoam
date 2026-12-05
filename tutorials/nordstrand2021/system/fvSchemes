@@ -1,0 +1,56 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  8
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      fvSchemes;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+ddtSchemes
+{
+    default         Euler;
+}
+
+gradSchemes
+{
+    default         Gauss linear;
+}
+
+divSchemes
+{
+    default         none;
+    div(phi,c)      Gauss linearUpwind grad(c);
+}
+
+laplacianSchemes
+{
+    default         none;
+    // Harmonic face interpolation of the (discontinuous) diffusivity/conductivity
+    // keeps the gap/electrode interface flux conservative
+    laplacian(Deff,c)   Gauss harmonic corrected;
+    laplacian(sigma,V)  Gauss harmonic corrected;
+
+    // Sensitivity dV/dphiE of the external circuit; only solved for Rc > 0
+    laplacian(sigma,s)  Gauss harmonic corrected;
+}
+
+interpolationSchemes
+{
+    default         linear;
+}
+
+snGradSchemes
+{
+    default         corrected;
+}
+
+// ************************************************************************* //
