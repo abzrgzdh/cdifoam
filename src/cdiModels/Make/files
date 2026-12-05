@@ -1,0 +1,5 @@
+edlModel/edlModel.C
+edlModel/edlModelNew.C
+edlModel/modifiedDonnan/modifiedDonnan.C
+
+LIB = $(FOAM_USER_LIBBIN)/libcdiModels
