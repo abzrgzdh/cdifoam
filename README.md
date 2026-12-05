@@ -6,6 +6,8 @@ flow-between cell with modified-Donnan (mD) micropores, after
 
 - A. Hemmatifar, M. Stadermann, J. G. Santiago, *Two-Dimensional Porous Electrode Model for Capacitive
   Deionization*, J. Phys. Chem. C **119** (2015) 24681. (reference model and validation data)
+- J. Nordstrand, J. Dutta, *A new automated model brings stability to finite-element simulations of capacitive
+  deionization*, Nano Select **3** (2022) 1021. (improved mD and the charge-dependent capacitance, `nordstrand2021`)
 - P. M. Biesheuvel, M. Z. Bazant, *Nonlinear dynamics of capacitive charging and desalination by porous
   electrodes*, Phys. Rev. E **81** (2010) 031502. (theory, linear transmission-line test)
 
@@ -21,13 +23,14 @@ Per cell of the top half of the cell (symmetry plane at `y = 0`):
 |-------|---------|
 | `c`   | salt concentration in the gap and electrode macropores [mol/m3] |
 | `V`   | ionic potential of the solution [V] |
-| `VD`  | state of the `modifiedDonnan` model: Donnan potential drop of the micropores [V] (electrode only) |
+| `VD`  | state of the `modifiedDonnan` and `improvedModifiedDonnan` models: Donnan potential drop of the micropores [V] (electrode only) |
 
 - The solver solves two unified equations, zone by zone (see [`doc/formulation.md`](doc/formulation.md)):
   salt `eps dc/dt + div(u c) - div(Deff grad c) = -mic dw/dt`, charge `div(Deff c grad V) = V_T mic dq/dt`
   (porosity-weighted, conservative zone interfaces). `eps`, `Deff`, `mic` come from `zones` in `constant/transportProperties`.
 - The EDL closure (`q`, `w`, `dq/dV`, `dw/dc` from `c`, `V` and the electrode potential) is a run-time selectable `edlModel`
-  (`constant/edlProperties`; now `modifiedDonnan`: `phi_e - V = dphi_D + (2F/C_m) c e^mu sinh(dphi_D/V_T)`).
+  (`constant/edlProperties`): `modifiedDonnan` (`phi_e - V = dphi_D + (2F/C_m) c e^mu sinh(dphi_D/V_T)`) and
+  `improvedModifiedDonnan` (the attraction `mu = E/w` depends on the salt in the micropores, optionally `C_m = Cm0 + alpha q^2`).
 - The external circuit is a run-time selectable `externalCircuit` (`constant/circuitProperties`; now `voltageSource`:
   `V_cell = Vext - Rc I`), one scalar equation `R(phiE, I, t) = 0` solved inside the outer iteration.
 - Time stepping: fully coupled outer iteration per time step, no under-relaxation (see `CDI` in `fvSolution`).
@@ -66,11 +69,13 @@ See `tutorials/hemmatifar2015/README.md` for the settings.
 applications/
   solvers/cdiFoam/                        solver
   utilities/initializeVelocity/           plane-Poiseuille velocity + phi
-src/cdiModels/                            library: transportCoefficients, edlModel (modifiedDonnan),
+src/cdiModels/                            library: transportCoefficients, edlModel (modifiedDonnan,
+                                          improvedModifiedDonnan),
                                           externalCircuit (voltageSource)
 src/functionObjects/cdiFunctionObjects/   cdiDiagnostics, cdiFields
 doc/formulation.md                        the equations, the interfaces, the dictionaries
-tutorials/hemmatifar2015/                 Allrun, Allrun.pre, Allrun.init, Allclean
+tutorials/hemmatifar2015/                 mD cell of Hemmatifar et al.: Allrun, Allrun.pre, Allrun.init, Allclean
+tutorials/nordstrand2021/                 the same cell with the imD/SmD double layer
 Allwmake
 ```
 

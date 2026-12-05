@@ -136,13 +136,55 @@ registry (with `eps, mic, maskE`), so they do not know the model.
     q = -c e^mu sinh x,  w = c e^mu cosh x
     (phiS - V)/V_T = x + (2F / (C_m V_T)) c e^mu sinh x                     (damped Newton in x per cell)
 
+### `improvedModifiedDonnan` (imD, with the SmD capacitance)
+
+Biesheuvel et al. (2014); Nordstrand & Dutta, Nano Select 3 (2022) 1021, Eqs. 2-5, 13, 14. The attraction
+of the micropores depends on the salt stored in them, `mu_att = E/w` (image forces), and the Stern
+capacitance on their charge, `C_m = C_m0 + alpha q^2`:
+
+    c_m,i = c exp(-z_i x + E/w),   x = dphi_D/V_T
+    w = c e^{E/w} cosh x,   q = -c e^{E/w} sinh x = -w tanh x
+    r = (phiS - V)/V_T = x + (2F/V_T) Q/(C_m0 + alpha Q^2),   Q = -q = w tanh x
+
+`alpha = 0` is the imD model with a constant capacitance, `E = 0` the SmD capacitance alone, both zero
+`modifiedDonnan` with `muAtt = 0`. `E` is in mol/m3 (the paper's mM) and `alpha` in F m3/mol2.
+
+    doubleLayerModel    improvedModifiedDonnan;
+    improvedModifiedDonnanCoeffs { Cm0 146e6; E 10; alpha 278; }
+
+Solution per electrode cell (the paper solves the coupled system with COMSOL and an outer fitting
+loop; here the closure is a small algebraic problem per cell):
+
+1. *Salt at given `x`.* `w e^{-E/w} = K`, `K = c cosh x`, is `w = E/W(E/K)` with the Lambert W
+   function. With `u = E/w` and `z = ln u` the equation is `e^z + z = ln(E/K)`; its left side is
+   increasing and convex, and `z0 = ln M` (`M > 1`) or `z0 = M` is to the right of the root, so the
+   Newton iteration decreases monotonically to it, whatever `c` and `x` (`c` down to `cMin`). `cosh x` is
+   handled as `ln cosh x`, without overflow.
+2. *Donnan potential.* `G(x) = x + (2F/V_T) Q(x)/(C_m0 + alpha Q(x)^2) - r = 0` with `Q(x) = w(c, x) tanh x`.
+   Its root is between `0` and `r` (`G(0) = -r`, `G(r)` has the sign of `r`); Newton with `dQ/dx = w^2 tanh^2 x/(w + E) + w/cosh^2 x`,
+   bisection when a step leaves the bracket. `VD` of the previous iteration is the start.
+3. *Physical branch.* With `alpha > 0` the Stern drop `Q/(C_m0 + alpha Q^2)` has its maximum at
+   `Q = sqrt(C_m0/alpha)` and `G` has a second root of huge `Q` (vanishing Stern drop) beyond it, which is not
+   a state of the electrode but is where a cold start at 1 V would end. A trial `x` with `|Q| > sqrt(C_m0/alpha)` counts
+   as "too far", so the result is the root on the branch on which `dq/dV > 0`. If `r` is larger than that branch can hold
+   (the capacitance correction was fitted for lower voltages) the state stays at its edge and the model warns once.
+   For the parameters of Nordstrand & Dutta (`C_m0 = 146e6`, `alpha = 278`) the limit is 725 mol/m3, `phiS - V` about 0.6 V.
+4. *Tangent.* Implicit differentiation of `G1 = ln w - E/w - ln c - ln cosh x = 0` and `G2 = G = 0` in `(x, ln w)`,
+   with `T = tanh x`, `A = 1 + E/w`, `g' = d/dQ [(2F/V_T) Q/(C_m0 + alpha Q^2)]`,
+   `B = 1 + g' w (1 - T^2)`, `C = g' w T`, `D = T C + A B`:
+
+       dqdV = (1/V_T) (w (1 - T^2) A + w T^2)/D,      dwdc = w B/(c D)
+
+   These are exact; for `E = 0, alpha = 0` they reduce to `dwdc = e^mu (cosh x + beta c)/(1 + beta c cosh x)`
+   of `modifiedDonnan`.
+
+State: `VD`; `w` is recomputed from `c` and `VD` (also in `potentialDrop()`, which is `V_T (x + (2F/V_T) Q/C_m(Q))`),
+so a restart needs nothing else. `uncharged(c)` solves `w e^{-E/w} = c`, which is Eq. 21 of the paper,
+`E = w_0 ln(w_0/c_0)`. The equilibrium at uniform `c0` is the curve of Fig. 6 of the paper: for Table 1
+(`pm = 0.3`) `Sigma = 6.0, 10.1, 15.1, 22.2` C/g at `Vext = 0.4 ... 1` V.
+
 ### How the planned models fit the same contract
 
-* *improved mD* (Biesheuvel et al. 2014; Nordstrand & Dutta 2022), `mu = E/w`, and the *SmD*
-  capacitance `C_m = C_m0 + alpha q^2`: per cell the unknowns are `(x, w)`,
-  `w = c e^{E/w} cosh x`, `r = (phiS - V)/V_T = x - 2 F q / (C_m V_T)` with
-  `q = -c e^{E/w} sinh x`. A 2x2 Newton per cell gives `q, w`; `dqdV = -(1/V_T) dq/dr` and
-  `dwdc` follow by implicit differentiation. State: `VD` (and `w` as warm start).
 * *Gouy-Chapman-Stern* (non-overlapping double layers): `q` and `w` as the diffuse-layer charge and
   salt excess of the surface, with the Stern drop in the closure; the same four outputs.
 * *Rate-limited sorption* (Salamat & Hidrovo 2020): `q` and `w` are states advanced in time with
@@ -192,6 +234,8 @@ model: they meet only in the scalars `phiE` and `I`.
 |------|---------|
 | `constant/transportProperties` | `VT`; `zones { gap {...} electrode {...} }` with `porosity`, `Deff`, `microporosity`; case options: `resetV`, `W`, `thickness`, `c0`, `mtot`, `Mw` |
 | `constant/edlProperties` | `electrodeZone`, `doubleLayerModel`, `<model>Coeffs` |
+
+`tutorials/hemmatifar2015` uses `modifiedDonnan` (`Cm`, `muAtt`), `tutorials/nordstrand2021` `improvedModifiedDonnan` (`Cm0`, `E`, `alpha`).
 | `constant/circuitProperties` | `externalCircuit`, `<circuit>Coeffs` |
 | `system/fvSolution` | linear solvers, `CDI { nOuter outerTol andersonDepth ... }` |
 
