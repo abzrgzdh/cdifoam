@@ -1,0 +1,18 @@
+// Fully developed plane Poiseuille profile of the half gap (y = 0 is the
+// symmetry plane), mean velocity Uavg [m/s] over the full gap height H [m]:
+// the inflow of the cdiFoam case (U_avg of system/myvars.h; the same numbers
+// as the arguments of initializeVelocity in Allrun.init).
+type            codedFixedValue;
+name            flowFullyDeveloped;
+code
+#{
+    const vector ctrOfPatch(0, 0, 0);
+    const auto ctrOfFace(this->patch().Cf());
+    const vector nX(1, 0, 0);
+    const vector nY(0, 1, 0);
+    const scalar H(0.8e-3);     // full gap height
+    const scalar Uavg(4.38e-4);
+    const scalarField coordY(((ctrOfFace - ctrOfPatch)&nY));
+    operator == (1.5*Uavg*(1 - sqr(2*coordY/H))*nX);
+#};
+value           uniform (4.38e-4 0 0);

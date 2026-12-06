@@ -1,0 +1,44 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | Website:  https://openfoam.org
+    \  /    A nd           | Version:  8
+     \/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      porosityProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// FLOW=porousElectrode: free flow in the gap (open spacer), porous electrode.
+// The electrode is a Darcy zone with the permeability K = 1/d [m2]; the
+// value is illustrative (activated carbon cloth, K = 1e-12 m2): replace it
+// by a measured one. The pressure gradient of the gap drives a Darcy flow
+// u_e ~ 3 K Uavg/h^2 ~ 2e-5 Uavg in the electrode (the flux through the
+// electrode is 4e-5 of that of the gap for this K, 4e-3 for K = 1e-10 m2).
+// The electrode ends are walls and the flow enters it through the interface
+// with the gap. cdiFoam advects the salt with the superficial (Darcy) flux
+// phi, which is what this solver writes.
+//
+// flow/Allrun copies this file to constant/porosityProperties.
+
+electrode
+{
+    type            DarcyForchheimer;
+    cellZone        electrode;
+    d               (1e12 1e12 1e12);     // 1/K [1/m2]
+    f               (0 0 0);
+    coordinateSystem
+    {
+        origin  (0 0 0);
+        e1      (1 0 0);
+        e2      (0 1 0);
+    }
+}
+
+// ************************************************************************* //

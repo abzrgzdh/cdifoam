@@ -1,0 +1,64 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | Website:  https://openfoam.org
+    \  /    A nd           | Version:  8
+     \/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      porosityProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// FLOW=porousSpacerElectrode: porous spacer and porous electrode, with the
+// permeabilities K = 1/d [m2] of real materials (illustrative values: replace
+// them by measured ones):
+//
+//   spacer:     K = 1e-9  m2 (d = 1e9  1/m2)
+//   electrode:  K = 1e-12 m2 (d = 1e12 1/m2)  (activated carbon cloth)
+//
+// The profile in the spacer is then flat (Darcy flow with a Brinkman layer
+// of thickness sqrt(K) = 30 um at the walls), so the inlet of this mode is a
+// uniform velocity (0.orig/include/inletUniform) and the flow differs from
+// the parabolic one in the cell. The flow in the electrode is small but not
+// negligible (about 2e-3 of the flux of the spacer for these values).
+// checkFlow.py's comparison with plane Poiseuille flow does not apply.
+// The salt transport parameters of the spacer (porosity, D of the zone "gap"
+// in constant/transportProperties of the cdiFoam case) are independent of
+// this permeability: set the porosity of the spacer there.
+//
+// flow/Allrun copies this file to constant/porosityProperties.
+
+spacer
+{
+    type            DarcyForchheimer;
+    cellZone        gap;
+    d               (1e9 1e9 1e9);     // 1/K [1/m2]
+    f               (0 0 0);
+    coordinateSystem
+    {
+        origin  (0 0 0);
+        e1      (1 0 0);
+        e2      (0 1 0);
+    }
+}
+electrode
+{
+    type            DarcyForchheimer;
+    cellZone        electrode;
+    d               (1e12 1e12 1e12);     // 1/K [1/m2]
+    f               (0 0 0);
+    coordinateSystem
+    {
+        origin  (0 0 0);
+        e1      (1 0 0);
+        e2      (0 1 0);
+    }
+}
+
+// ************************************************************************* //

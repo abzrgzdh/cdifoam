@@ -1,0 +1,46 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | Website:  https://openfoam.org
+    \  /    A nd           | Version:  8
+     \/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      porosityProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// FLOW=porousBlocked: check of the flow solve. Free flow in the gap, and no
+// flow through the electrode, which is a porous zone with a Darcy resistance
+// d = 1/K [1/m2] (nu d u is the sink, K the permeability) so large that the
+// velocity in it is negligible:
+//
+//   |u_electrode|/Uavg ~ 3 K/h^2 = 3e-14/(0.4e-3)^2 ~ 2e-7 for K = 1e-14 m2
+//
+// and the Brinkman penetration depth sqrt(K) = 0.1 um is far below the mesh
+// size, so the interface acts as a no-slip wall. The result is the profile of
+// initializeVelocity up to the resolution of the interface (checkFlow.py).
+// The gap (cellZone "gap") is free fluid: no entry.
+//
+// flow/Allrun copies this file to constant/porosityProperties.
+
+electrode
+{
+    type            DarcyForchheimer;
+    cellZone        electrode;
+    d               (1e14 1e14 1e14);     // 1/K [1/m2]
+    f               (0 0 0);
+    coordinateSystem
+    {
+        origin  (0 0 0);
+        e1      (1 0 0);
+        e2      (0 1 0);
+    }
+}
+
+// ************************************************************************* //

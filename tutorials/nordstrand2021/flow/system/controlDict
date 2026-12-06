@@ -1,0 +1,94 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | Website:  https://openfoam.org
+    \  /    A nd           | Version:  8
+     \/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      controlDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Steady laminar flow through the cell of nordstrand2021 with porousSimpleFoam.
+// It runs on the mesh of the parent case (Allrun copies constant/polyMesh) and
+// writes U and the face flux phi that cdiFoam reads as background flow.
+
+application         porousSimpleFoam;
+
+startFrom           startTime;
+startTime           0;
+
+stopAt              endTime;
+// "time" = iteration; the run stops earlier when residualControl is met
+endTime             6000;
+
+deltaT              1;
+
+writeControl        timeStep;
+writeInterval       1000;
+
+purgeWrite          2;
+writeFormat         ascii;
+writePrecision      12;
+writeCompression    off;
+
+timeFormat          general;
+timePrecision       6;
+
+runTimeModifiable   true;
+
+functions
+{
+    // Volumetric flow through the inlet and the outlet [m3/s per mesh depth]
+    // (phi is negative at the inlet)
+    inletFlux
+    {
+        type            surfaceFieldValue;
+        libs            (fieldFunctionObjects);
+        writeControl    timeStep;
+        writeInterval   10;
+        log             no;
+        writeFields     no;
+        regionType      patch;
+        name            inlet;
+        operation       sum;
+        fields          (phi);
+    }
+
+    outletFlux
+    {
+        $inletFlux;
+        name            outlet;
+    }
+
+    // Profile across the cell at x = L/2 (same line as sampleMidline of the
+    // cdiFoam case), written with the fields; read by checkFlow.py
+    midProfile
+    {
+        type            sets;
+        libs            (sampling);
+        writeControl    writeTime;
+        interpolationScheme cellPoint;
+        setFormat       raw;
+        fields          (U p);
+        sets
+        (
+            midLine
+            {
+                type    uniform;
+                axis    y;
+                start   (0.06251 1e-6     0);
+                end     (0.06251 1.079e-3 0);
+                nPoints 432;
+            }
+        );
+    }
+}
+
+// ************************************************************************* //

@@ -1,0 +1,25 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | Website:  https://openfoam.org
+    \  /    A nd           | Version:  8
+     \/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      transportProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Fluid of the flow solve (porousSimpleFoam). The velocity of this creeping,
+// incompressible flow does not depend on nu (Stokes/Darcy: p scales with nu).
+
+transportModel  Newtonian;
+
+nu              1e-06;      // kinematic viscosity [m2/s]
+
+// ************************************************************************* //

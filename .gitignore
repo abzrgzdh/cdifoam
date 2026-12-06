@@ -20,6 +20,12 @@
 **/*.foam
 **/*.OpenFOAM
 
+# Flow case of the tutorials (flow/Allrun copies these)
+tutorials/*/flow/constant/porosityProperties
+tutorials/*/flow/system/decomposeParDict
+tutorials/*/flow/flowCheck.txt
+tutorials/*/flow/flowMode
+
 # Dynamic code (coded BCs, function objects, #calc)
 **/dynamicCode/
 

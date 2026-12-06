@@ -1,0 +1,10 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+. ${WM_PROJECT_DIR:?}/bin/tools/CleanFunctions      # Tutorial clean functions
+#------------------------------------------------------------------------------
+
+# Results, processors, logs, the copied mesh and the files copied or written by Allrun
+cleanCase0
+rm -rf dynamicCode flowCheck.txt flowMode constant/porosityProperties system/decomposeParDict
+
+#------------------------------------------------------------------------------

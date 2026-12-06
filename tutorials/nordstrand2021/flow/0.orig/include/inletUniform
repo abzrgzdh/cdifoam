@@ -1,0 +1,4 @@
+// Uniform velocity, mean Uavg [m/s] (U_avg of system/myvars.h): the profile
+// of the Darcy flow in a porous spacer is flat.
+type            fixedValue;
+value           uniform (4.38e-4 0 0);
