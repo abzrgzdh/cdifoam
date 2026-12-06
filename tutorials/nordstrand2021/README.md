@@ -12,6 +12,7 @@ and the microporosity entries of `constant/transportProperties`.
 ./Allrun              # mesh, init, charge (14.4 tau = 7010 s), discharge (until 28 tau)
 ./Allrun -parallel    # same, decomposed
 V_CHARGE=0.6 ./Allrun # other cell voltage (0.4, 0.6, 0.8, 1.0 V in the paper); use one case copy per voltage
+FLOW=porousElectrode ./Allrun -parallel   # background flow from a porous flow solve (below)
 ./Allclean
 ```
 
@@ -57,6 +58,52 @@ of 2 h is not quite at equilibrium.
 
 The closure is monotone for micropore charges below sqrt(`Cm0`/`alpha`) = 725 mol/m3 (about 1.2 V cell voltage with these
 parameters); the solver warns once if a cell needs more.
+
+## Flow (`FLOW`, `flow/`)
+
+cdiFoam only reads the velocity `U` and the face flux `phi` (the superficial, Darcy flux) of the time directory.
+The environment variable `FLOW` selects how `Allrun.init` makes them:
+
+| `FLOW` | background flow |
+|---|---|
+| `initializeVelocity` (default) | plane Poiseuille profile in the gap, no flow in the electrode (utility `initializeVelocity`) |
+| `porousElectrode` | steady `porousSimpleFoam` solve (`flow/`): open spacer, porous electrode (`flow/constant/porosityProperties.electrode`, K = 1e-12 m2) |
+| `porousSpacerElectrode` | `porousSimpleFoam`: porous spacer (K = 1e-9 m2) and porous electrode (K = 1e-12 m2), uniform inlet (`flow/constant/porosityProperties.spacerElectrode`) |
+| `porousBlocked` | `porousSimpleFoam` with the electrode blocked (K = 1e-14 m2): reproduces `initializeVelocity`, a check of the flow solve |
+
+```
+FLOW=porousSpacerElectrode ./Allrun                 # serial
+FLOW=porousSpacerElectrode ./Allrun -parallel       # flow solve and cdiFoam on system/decomposeParDict
+./Allrun.pre && FLOW=porousBlocked ./flow/Allrun     # the flow solve alone, here the check of the solve
+./flow/Allrun [-parallel]                           # alone, FLOW=porousElectrode by default
+```
+
+`flow/` is a case of its own on the same mesh (`flow/Allrun` copies `constant/polyMesh`, and `system/decomposeParDict` for
+`-parallel`, so the cell order and the cellZones are those of cdiFoam and `U`, `phi` are copied as they are
+into `0/`; `reconstructPar -latestTime` first if parallel). It solves the laminar steady flow with a Darcy sink
+in the porous zones (`constant/porosityProperties.*`, one entry per cellZone, `d = 1/K` in 1/m2, K illustrative:
+replace with measured values), `constant/turbulenceProperties` being `laminar`. The inlet is the fully developed
+parabola of the cdiFoam case (open gap) or, for a porous spacer, a uniform velocity (`flow/0.orig/include/`); `midPlane` is a
+slip wall. The solve stops when `residualControl` of `flow/system/fvSolution` is met (at most 6000 iterations); the
+settings (relaxation 0.3/0.7, tolerances) are conservative first guesses.
+
+`checkFlow.py` (run by `flow/Allrun`, writes `flow/flowCheck.txt`) compares the profile at x = L/2 with plane Poiseuille
+flow and gives the flux fractions and the inlet/outlet fluxes. A 1D solution of the same discretisation predicts what to expect
+(14 cells over the half gap, 24 over the electrode):
+
+| | umax/(1.5 Uavg) | L2 error of u(y) | electrode flux / gap flux |
+|---|---|---|---|
+| `porousBlocked` (K = 1e-14 m2) | 0.966 | 4e-2 | 5e-7 |
+| `porousElectrode` (K = 1e-12 m2) | 0.966 | 4e-2 | 5e-5 |
+| `porousSpacerElectrode` | 0.70 | (not parabolic) | 2e-3 |
+
+The 4 % come from the first electrode cell, which moves the no-slip wall by half a cell (14 um); they halve when
+the mesh is twice as fine. So the porous solve is not identical to `initializeVelocity` even for a blocked
+electrode, which keeps the exact parabola. In the porous modes the electrode takes a small share of the flux through
+its interface with the gap: for the permeabilities of the table it changes the salt transport very little, so
+compare a run with `initializeVelocity` first. The porosity of the zones for the salt (`zones` in
+`constant/transportProperties`: `porosity`, `Deff`) is independent of the permeability: a porous spacer needs its
+porosity and diffusivity there.
 
 ## Checking the results
 

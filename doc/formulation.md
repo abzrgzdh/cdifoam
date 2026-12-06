@@ -74,11 +74,25 @@ interface: `Deff,e dc/dy|e = Deff,s dc/dy|s` and the same for `c grad V`; this i
 
 `u` (face flux `phi`) is a given background field: at the ion concentrations of CDI it does not
 depend on the ions, and the surface conduction (electro-osmosis) in the macropores is neglected. It
-is read from the time directory; today `initializeVelocity` writes the plane Poiseuille profile
-in the gap and zero in the electrode. The planned step is a porous steady (later transient) flow
-solve in all zones, with a large resistance in the electrode for the flow-between cells and the real
-porosities for the flow-through cells. The salt equation needs only `phi`, and it is the superficial
-(Darcy) flux that must be passed, since (S) is written in `u_sup`.
+is read from the time directory; the salt equation needs only `phi`, and it is the superficial
+(Darcy) flux that must be passed, since (S) is written in `u_sup`. `initializeVelocity` writes the
+plane Poiseuille profile in the gap and zero in the electrode.
+
+The flow can also be solved separately, in all zones, by the stock `porousSimpleFoam` (steady laminar;
+a transient porous solver for pulsed flow later) in its own case `flow/` on the same mesh
+(`tutorials/nordstrand2021`, selected with the environment variable `FLOW`):
+
+    div(u u) - div(nu grad u) + nu d u = -grad p,    div u = 0,       (d = 1/K per zone)
+
+with the Darcy-Forchheimer sink `nu d u` in the porous zones (`constant/porosityProperties`, one
+entry per cellZone). The solver reads `constant/turbulenceProperties` (`simulationType laminar`) in
+v2606. A very large `d` (1e14 1/m2) in the electrode makes it a wall (the check of the solve against
+`initializeVelocity`), the permeabilities of a real spacer and electrode give the flow through both;
+for a flow-through cell the flow in the electrode is the main flow. The case is run in parallel with the
+decomposition of the cdiFoam case, and `U` and `phi` of the last iteration are copied into `0/`.
+
+Two porosities are therefore in play: `porosity` of `zones` (the storage factor `eps` of the salt)
+and the permeability `1/d` of the flow case. They are independent inputs today.
 
 ## 2. Time discretisation and the outer loop
 
