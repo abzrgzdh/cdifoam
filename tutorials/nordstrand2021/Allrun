@@ -16,6 +16,12 @@ export DYLD_LIBRARY_PATH="/opt/scotch/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PAT
 #   ./Allrun -resume      continue an interrupted run (power cut, kill) from its
 #                         latest checkpoint; combine with -parallel as before
 #
+# The background flow is selected with the environment variable FLOW (see
+# Allrun.init): initializeVelocity (default), porousElectrode,
+# porousSpacerElectrode (steady porousSimpleFoam solve in flow/, also with
+# -parallel) or porousBlocked, e.g.
+#   FLOW=porousSpacerElectrode ./Allrun -parallel
+#
 # controlDict writes a checkpoint every 30 min of wall-clock time (two are kept).
 # -resume skips the mesh and the initialisation, finds the latest time and goes on
 # with the stage it belongs to; the log of the interrupted attempt is kept as
@@ -105,7 +111,12 @@ then
     echo "Resuming from the latest time, t = $tStart s"
 else
     ./Allrun.pre
-    ./Allrun.init
+    if $parallel
+    then
+        ./Allrun.init -parallel || exit 1
+    else
+        ./Allrun.init || exit 1
+    fi
 
     $parallel && runApplication decomposePar -force
 fi

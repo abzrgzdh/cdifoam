@@ -10,11 +10,63 @@ then
     export DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH}:${FOAM_LIBBIN}:${FOAM_USER_LIBBIN}"
 fi
 
+# Usage: Allrun.init [-parallel]     (the flow solve runs on the processors)
+parallel=false
+for arg in "$@"
+do
+    case "$arg" in
+        -parallel) parallel=true ;;
+        *) echo "Usage: $0 [-parallel]" 1>&2; exit 1 ;;
+    esac
+done
+
+# Background flow U and face flux phi of cdiFoam (the ions do not act on the flow).
+# The environment variable FLOW selects how they are made:
+#   FLOW=initializeVelocity     (default) plane Poiseuille profile in the gap,
+#                               zero in the electrode (utility initializeVelocity)
+#   FLOW=porousElectrode        steady porousSimpleFoam solve (flow/): open gap,
+#                               porous electrode (flow/constant/porosityProperties.electrode)
+#   FLOW=porousSpacerElectrode  porousSimpleFoam: porous spacer and porous electrode
+#   FLOW=porousBlocked          porousSimpleFoam with the electrode blocked
+#                               (a check of the flow solve: reproduces initializeVelocity)
+FLOW=${FLOW:-initializeVelocity}
+export FLOW
+
+case "$FLOW" in
+(initializeVelocity | porousElectrode | porousSpacerElectrode | porousBlocked) ;;
+(*)
+    echo "FLOW = initializeVelocity | porousElectrode | porousSpacerElectrode | porousBlocked, not '$FLOW'" 1>&2
+    exit 1
+    ;;
+esac
+
 restore0Dir
 
-# Plane Poiseuille profile in the gap zone (mean Uavg, max 1.5*Uavg); also writes phi
-# H = full gap height [m], Uavg = mean velocity [m/s]
-runApplication initializeVelocity -time 0 -H 0.8e-3 -Uavg 4.38e-4
+case "$FLOW" in
+(initializeVelocity)
+    # H = full gap height [m], Uavg = mean velocity [m/s]
+    runApplication initializeVelocity -time 0 -H 0.8e-3 -Uavg 4.38e-4
+    ;;
+(porousElectrode | porousSpacerElectrode | porousBlocked)
+    if $parallel
+    then
+        ./flow/Allrun -parallel || exit 1
+    else
+        ./flow/Allrun || exit 1
+    fi
+
+    # the fields of the last iteration of the steady solve (reconstructed if parallel)
+    t=$(foamListTimes -case flow -latestTime | tail -1)
+    if [ -z "$t" ] || [ "$t" = "0" ]
+    then
+        echo "The flow solve wrote no time directory (see flow/log.porousSimpleFoam)" 1>&2
+        exit 1
+    fi
+    echo "Flow of cdiFoam: FLOW=$FLOW, U and phi of flow/$t"
+    cp "flow/$t/U" 0/U
+    cp "flow/$t/phi" 0/phi
+    ;;
+esac
 
 # Regions are the cellZones "gap" / "electrode" made by blockMesh.
 # V is initialised by the solver itself (resetV true in constant/transportProperties)

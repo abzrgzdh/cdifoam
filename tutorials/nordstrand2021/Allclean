@@ -6,4 +6,7 @@ cd "${0%/*}" || exit                                # Run from this directory
 cleanCase0
 rm -rf dynamicCode postProcessing
 
+# flow solve (flow/): results, copied mesh, selected porosity file, logs
+./flow/Allclean
+
 #------------------------------------------------------------------------------
