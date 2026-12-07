@@ -43,12 +43,26 @@ namespace externalCircuits
 Foam::externalCircuits::voltageSource::voltageSource(const dictionary& dict)
 :
     externalCircuit(),
+    terminals_(2),
     Vext_(dict.subDict(typeName + "Coeffs").get<scalar>("Vext")),
     Rc_(dict.subDict(typeName + "Coeffs").getOrDefault<scalar>("Rc", 0))
 {
+    const dictionary& coeffs = dict.subDict(typeName + "Coeffs");
+
+    terminals_[0] = coeffs.get<word>("positive");
+    terminals_[1] = coeffs.get<word>("negative");
+
+    if (terminals_[0] == terminals_[1])
+    {
+        FatalIOErrorInFunction(coeffs)
+            << "positive and negative must be different electrodes, not "
+            << "both " << terminals_[0] << nl
+            << exit(FatalIOError);
+    }
+
     if (Rc_ < 0)
     {
-        FatalIOErrorInFunction(dict)
+        FatalIOErrorInFunction(coeffs)
             << "Rc must not be negative, not " << Rc_ << " ohm"
             << exit(FatalIOError);
     }
@@ -57,31 +71,44 @@ Foam::externalCircuits::voltageSource::voltageSource(const dictionary& dict)
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
 
-bool Foam::externalCircuits::voltageSource::coupled() const
+void Foam::externalCircuits::voltageSource::potentials
+(
+    const scalar t,
+    List<scalar>& phi
+) const
 {
-    return Rc_ > 0;
-}
-
-
-Foam::scalar Foam::externalCircuits::voltageSource::phiE(const scalar t) const
-{
-    return 0.5*Vext_;
+    phi.setSize(2);
+    phi[0] = 0.5*Vext_;
+    phi[1] = -0.5*Vext_;
 }
 
 
 void Foam::externalCircuits::voltageSource::residual
 (
     const scalar t,
-    const scalar phiE,
-    const scalar I,
-    scalar& R,
-    scalar& dRdPhiE,
-    scalar& dRdI
+    const UList<scalar>& phi,
+    const UList<scalar>& I,
+    List<scalar>& R,
+    scalarSquareMatrix& dRdPhi,
+    scalarSquareMatrix& dRdI
 ) const
 {
-    R = phiE - (0.5*Vext_ - 0.5*Rc_*I);
-    dRdPhiE = 1;
-    dRdI = 0.5*Rc_;
+    R.setSize(2);
+    dRdPhi.setSize(2);
+    dRdI.setSize(2);
+    dRdPhi = Zero;
+    dRdI = Zero;
+
+    // cell voltage
+    R[0] = phi[0] - phi[1] - (Vext_ - Rc_*I[0]);
+    dRdPhi(0, 0) = 1;
+    dRdPhi(0, 1) = -1;
+    dRdI(0, 0) = Rc_;
+
+    // isolated cell
+    R[1] = I[0] + I[1];
+    dRdI(1, 0) = 1;
+    dRdI(1, 1) = 1;
 }
 
 
@@ -92,8 +119,8 @@ void Foam::externalCircuits::voltageSource::bounds
     scalar& phiHi
 ) const
 {
-    phiLo = min(scalar(0), 0.5*Vext_);
-    phiHi = max(scalar(0), 0.5*Vext_);
+    phiLo = -mag(Vext_);
+    phiHi = mag(Vext_);
 }
 
 
@@ -103,8 +130,9 @@ void Foam::externalCircuits::voltageSource::describe
     const scalar t
 ) const
 {
-    os  << "voltageSource: Vext = " << Vext_ << " V (phiE = " << 0.5*Vext_
-        << " V), Rc = " << Rc_ << " ohm";
+    os  << "voltageSource: Vext = " << Vext_ << " V, Rc = " << Rc_
+        << " ohm, positive terminal " << terminals_[0]
+        << ", negative terminal " << terminals_[1];
 
     if (mag(Vext_) < SMALL)
     {

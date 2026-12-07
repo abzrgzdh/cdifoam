@@ -28,13 +28,19 @@ Group
     grpCDIModels
 
 Description
-    Voltage source Vext with a series (contact) resistance Rc:
+    Voltage source Vext with a series (contact) resistance Rc between two
+    electrodes, the positive and the negative terminal:
 
-        V_cell = Vext - Rc I,     V_cell = 2 phiE
+        V_cell = phi_+ - phi_- = Vext - Rc I_+
 
-    (Hemmatifar et al. 2015, Eq. 16). Vext = 0 is the short circuit of the
-    discharge, Rc = 0 the ideal source (then phiE = Vext/2 and the circuit
-    is not coupled to the current). Vext may be negative.
+    (Hemmatifar et al. 2015, Eq. 16; I_+ is the current into the positive
+    electrode, the one that adsorbs anions). The second equation is the one
+    of an isolated cell, I_+ + I_- = 0: it fixes the common potential of the
+    electrodes relative to the ionic potential of the electrolyte, which is
+    what makes the model valid for cells with different electrodes (for a
+    symmetric cell it gives phi_+ = -phi_- = V_cell/2). Vext = 0 is the
+    short circuit of the discharge, Rc = 0 the ideal source; Vext may be
+    negative.
 
 Usage
     constant/circuitProperties
@@ -43,8 +49,10 @@ Usage
 
     voltageSourceCoeffs
     {
-        Vext    1.0;        // external (cell) voltage [V]
-        Rc      4.7;        // series resistance [ohm]; 0 = ideal source
+        positive    anode;      // electrode regions of the two terminals
+        negative    cathode;
+        Vext        1.0;        // external (cell) voltage [V]
+        Rc          4.7;        // series resistance [ohm]; 0 = ideal source
     }
     \endverbatim
 
@@ -75,6 +83,9 @@ class voltageSource
 {
     // Private Data
 
+        //- The positive and the negative terminal
+        wordList terminals_;
+
         //- External (cell) voltage [V]
         const scalar Vext_;
 
@@ -100,24 +111,22 @@ public:
 
     // Member Functions
 
-        //- Coupled to the current if Rc > 0
-        virtual bool coupled() const;
+        virtual const wordList& terminals() const { return terminals_; }
 
-        //- Vext/2
-        virtual scalar phiE(const scalar t) const;
+        //- +-Vext/2
+        virtual void potentials(const scalar t, List<scalar>& phi) const;
 
-        //- R = phiE - (Vext - Rc I)/2
         virtual void residual
         (
             const scalar t,
-            const scalar phiE,
-            const scalar I,
-            scalar& R,
-            scalar& dRdPhiE,
-            scalar& dRdI
+            const UList<scalar>& phi,
+            const UList<scalar>& I,
+            List<scalar>& R,
+            scalarSquareMatrix& dRdPhi,
+            scalarSquareMatrix& dRdI
         ) const;
 
-        //- Between 0 and Vext/2
+        //- +-|Vext|
         virtual void bounds
         (
             const scalar t,
@@ -125,7 +134,6 @@ public:
             scalar& phiHi
         ) const;
 
-        //- Vext, Rc and the electrode potential
         virtual void describe(Ostream& os, const scalar t) const;
 };
 
