@@ -164,6 +164,11 @@ int main(int argc, char *argv[])
         // Contributions to the residual, for the log
         scalar residC = 0, residV = 0, residE = 0;
 
+        // State at the start of the step: the scale of the residual if
+        // outerScaling is stepChange
+        const scalarField VStart(V.primitiveField());
+        const scalar phiEStart = phiE;
+
         // The history of the acceleration belongs to one time step
         anderson.reset(cdi.andersonDepth());
 
@@ -278,9 +283,35 @@ int main(int argc, char *argv[])
             // ---- convergence -----------------------------------------------
             const scalarField dc(mag(c.primitiveField() - cPrev));
             const scalarField dV(mag(V.primitiveField() - VPrev));
-            residC = gMax(dc)/max(c0, SMALL);
-            residV = gMax(dV)/VTv;
-            residE = mag(phiE - phiEPrev)/VTv;
+
+            // The change of an outer iteration is compared with c0 and V_T
+            // (outerScaling absolute) or with the change made in this time
+            // step, but within [stepFloor, 1] of c0 and V_T (stepChange): the
+            // external current is the increment of q over the step, so a
+            // fixed absolute error of V is a large relative error of the
+            // current once it has decayed (the current of the late charge
+            // alternated between two values on alternate steps, with an
+            // outer iteration stopping just below outerTol)
+            scalar scaleC = max(c0, SMALL);
+            scalar scaleV = VTv;
+            scalar scaleE = VTv;
+
+            if (cdi.stepScaled())
+            {
+                const scalar fl = cdi.stepFloor();
+                const scalarField& cOld = c.oldTime().primitiveField();
+                const scalar dcStep = gMax(mag(c.primitiveField() - cOld));
+                const scalar dVStep = gMax(mag(V.primitiveField() - VStart));
+                const scalar dEStep = mag(phiE - phiEStart);
+
+                scaleC = min(scaleC, max(dcStep, fl*scaleC));
+                scaleV = min(scaleV, max(dVStep, fl*scaleV));
+                scaleE = min(scaleE, max(dEStep, fl*scaleE));
+            }
+
+            residC = gMax(dc)/scaleC;
+            residV = gMax(dV)/scaleV;
+            residE = mag(phiE - phiEPrev)/scaleE;
             const scalar resid = max(residC, max(residV, residE));
 
             if (cdi.verbose())

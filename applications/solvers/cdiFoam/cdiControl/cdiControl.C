@@ -44,6 +44,26 @@ bool Foam::cdiControl::read()
 
     nOuter_ = dict.getOrDefault<label>("nOuter", 30);
     outerTol_ = dict.getOrDefault<scalar>("outerTol", 1e-6);
+    {
+        const word scaling(dict.getOrDefault<word>("outerScaling", "absolute"));
+
+        if (scaling == "absolute")
+        {
+            stepScaled_ = false;
+        }
+        else if (scaling == "stepChange")
+        {
+            stepScaled_ = true;
+        }
+        else
+        {
+            FatalIOErrorInFunction(dict)
+                << "outerScaling must be absolute or stepChange, not "
+                << scaling
+                << exit(FatalIOError);
+        }
+    }
+    stepFloor_ = dict.getOrDefault<scalar>("stepFloor", 1e-2);
     andersonDepth_ = dict.getOrDefault<label>("andersonDepth", 0);
     outerVerbose_ = dict.getOrDefault<labelList>("outerVerbose", labelList());
     deltaTSchedule_ = dict.getOrDefault<List<Tuple2<scalar, scalar>>>
@@ -91,6 +111,12 @@ bool Foam::cdiControl::read()
             << exit(FatalIOError);
     }
 
+    if (stepFloor_ <= 0 || stepFloor_ > 1)
+    {
+        FatalIOErrorInFunction(dict)
+            << "stepFloor must be in (0, 1], not " << stepFloor_
+            << exit(FatalIOError);
+    }
     if (outerTol_ <= 0)
     {
         FatalIOErrorInFunction(dict)
@@ -115,6 +141,8 @@ Foam::cdiControl::cdiControl(fvMesh& mesh, const word& dictName)
     solutionControl(mesh, dictName),
     nOuter_(30),
     outerTol_(1e-6),
+    stepScaled_(false),
+    stepFloor_(1e-2),
     andersonDepth_(0),
     outerVerbose_(),
     deltaTSchedule_(),
@@ -126,6 +154,10 @@ Foam::cdiControl::cdiControl(fvMesh& mesh, const word& dictName)
 
     Info<< nl << algorithmName_ << ": nOuter = " << nOuter_
         << ", outerTol = " << outerTol_
+        << " (scaled by "
+        << (stepScaled_ ? "the change of the time step, at least " : "c0, VT")
+        << (stepScaled_ ? Foam::name(stepFloor_) + " of them" : "")
+        << ")"
         << ", andersonDepth = " << andersonDepth_;
 
     if (!outerVerbose_.empty())

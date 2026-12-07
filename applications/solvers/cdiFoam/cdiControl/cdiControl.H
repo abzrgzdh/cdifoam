@@ -38,6 +38,13 @@ Description
         nOuter          30;     // max outer iterations per time step
         outerTol        1e-6;   // max change of c/c0 and V/VT between two
                                 // outer iterations
+        // optional: scale of that change. absolute (default): c0 and VT.
+        // stepChange: the change of c, V and phiE during this time step, but
+        // not more than c0, VT and not less than stepFloor times them, so
+        // that the error of the increments of a quantity that changes slowly
+        // (the current: dq/dt) is small relative to them
+        outerScaling    stepChange;
+        stepFloor       1e-2;   // lower bound of that scale [c0, VT]
         andersonDepth   5;      // Anderson acceleration of the outer
                                 // iteration: number of previous iterations
                                 // used (0 = off)
@@ -97,6 +104,13 @@ class cdiControl
 
         //- Convergence tolerance of the outer iterations
         scalar outerTol_;
+
+        //- Scale the outer residual by the change of the time step
+        //  (outerScaling stepChange) instead of c0 and V_T
+        bool stepScaled_;
+
+        //- Lower bound of the step-change scale in units of c0 and V_T
+        scalar stepFloor_;
 
         //- Depth of the Anderson acceleration (0 = off)
         label andersonDepth_;
@@ -174,6 +188,18 @@ public:
             scalar outerTol() const
             {
                 return outerTol_;
+            }
+
+            //- Is the outer residual scaled by the change of the time step?
+            bool stepScaled() const
+            {
+                return stepScaled_;
+            }
+
+            //- Lower bound of that scale in units of c0 and V_T
+            scalar stepFloor() const
+            {
+                return stepFloor_;
             }
 
             //- Depth of the Anderson acceleration (0 = off)

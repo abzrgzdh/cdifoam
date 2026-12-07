@@ -197,6 +197,24 @@ so a restart needs nothing else. `uncharged(c)` solves `w e^{-E/w} = c`, which i
 `E = w_0 ln(w_0/c_0)`. The equilibrium at uniform `c0` is the curve of Fig. 6 of the paper: for Table 1
 (`pm = 0.3`) `Sigma = 6.0, 10.1, 15.1, 22.2` C/g at `Vext = 0.4 ... 1` V.
 
+### Convergence of the outer iterations
+
+Every time step iterates V, c and the electrode potential until the largest change of an iteration is
+below `outerTol`. The external current is the increment of the stored charge over the step,
+`I = -W sum 2F p_m (q - qOld)/dt`: an error `dV` of the electrode potential left in `q` is an error
+`C dV/dt` of the current (`C` the capacitance of the cell, 31 F at 1 V in `nordstrand2021`) of this step and,
+because `qOld` of the next step carries it, one of the opposite sign in the next. With `dV` of `outerTol`
+times `V_T`, 1e-4 V_T, that is 50 uA at `dt` = 1.7 s, 8 % of a current that has decayed to 0.5 mA: when the count
+of outer iterations alternates between 3 and 4 the current alternates between two values (period 2),
+while `Sigma`, `Gamma` and the salt balance are not affected.
+
+`outerScaling stepChange` measures the change of an iteration against the change made by the time step,
+`scaleV = min(V_T, max(max|V - VStart|, stepFloor V_T))` and in the same way for c (with `c0`) and the
+electrode potential, so that the tolerance is relative to the increments that are differentiated; where
+the step changes by a large part of `V_T` or `c0` nothing changes, and the iteration stops at a tolerance of
+`outerTol stepFloor V_T` (1e-6 V_T for the defaults) at most. `outerScaling absolute` (default) is the
+former criterion.
+
 ### How the planned models fit the same contract
 
 * *Gouy-Chapman-Stern* (non-overlapping double layers): `q` and `w` as the diffuse-layer charge and
@@ -251,7 +269,7 @@ model: they meet only in the scalars `phiE` and `I`.
 
 `tutorials/hemmatifar2015` uses `modifiedDonnan` (`Cm`, `muAtt`), `tutorials/nordstrand2021` `improvedModifiedDonnan` (`Cm0`, `E`, `alpha`).
 | `constant/circuitProperties` | `externalCircuit`, `<circuit>Coeffs` |
-| `system/fvSolution` | linear solvers, `CDI { nOuter outerTol andersonDepth ... }` |
+| `system/fvSolution` | linear solvers, `CDI { nOuter outerTol andersonDepth outerScaling stepFloor ... }` |
 
 Every cell must be in exactly one zone; the zone named in `edlProperties` must have a positive
 `microporosity` and no other zone may have one.
