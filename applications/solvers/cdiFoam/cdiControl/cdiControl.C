@@ -38,9 +38,7 @@ namespace Foam
 
 bool Foam::cdiControl::read()
 {
-    solutionControl::read(true);
-
-    const dictionary dict(this->dict());
+    const dictionary& dict = dict_.subDict(dictName_);
 
     nOuter_ = dict.getOrDefault<label>("nOuter", 30);
     outerTol_ = dict.getOrDefault<scalar>("outerTol", 1e-6);
@@ -102,17 +100,23 @@ bool Foam::cdiControl::read()
 }
 
 
-bool Foam::cdiControl::criteriaSatisfied()
-{
-    return false;
-}
-
-
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
-Foam::cdiControl::cdiControl(fvMesh& mesh, const word& dictName)
+Foam::cdiControl::cdiControl(Time& runTime, const word& dictName)
 :
-    solutionControl(mesh, dictName),
+    time_(runTime),
+    dict_
+    (
+        IOobject
+        (
+            "cdiControlDict",
+            runTime.system(),
+            runTime,
+            IOobject::MUST_READ_IF_MODIFIED,
+            IOobject::NO_WRITE
+        )
+    ),
+    dictName_(dictName),
     nOuter_(30),
     outerTol_(1e-6),
     andersonDepth_(0),
@@ -124,7 +128,7 @@ Foam::cdiControl::cdiControl(fvMesh& mesh, const word& dictName)
 {
     read();
 
-    Info<< nl << algorithmName_ << ": nOuter = " << nOuter_
+    Info<< nl << dictName_ << ": nOuter = " << nOuter_
         << ", outerTol = " << outerTol_
         << ", andersonDepth = " << andersonDepth_;
 
@@ -146,7 +150,7 @@ Foam::cdiControl::cdiControl(fvMesh& mesh, const word& dictName)
 
 Foam::scalar Foam::cdiControl::scheduledDeltaT(const scalar t) const
 {
-    scalar dt = mesh_.time().deltaTValue();
+    scalar dt = time_.deltaTValue();
 
     forAll(deltaTSchedule_, i)
     {
@@ -164,13 +168,13 @@ Foam::scalar Foam::cdiControl::scheduledDeltaT(const scalar t) const
 
 bool Foam::cdiControl::verbose() const
 {
-    return outerVerbose_.found(mesh_.time().timeIndex());
+    return outerVerbose_.found(time_.timeIndex());
 }
 
 
 bool Foam::cdiControl::loop()
 {
-    Time& runTime = const_cast<Time&>(mesh_.time());
+    Time& runTime = time_;
 
     // Time::run() executes the function objects of the time step that has
     // just finished (and re-reads modified dictionaries). They use the time

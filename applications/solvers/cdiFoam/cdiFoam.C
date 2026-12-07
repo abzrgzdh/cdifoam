@@ -1,9 +1,9 @@
 /*---------------------------------------------------------------------------*\
   =========                 |
-  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | www.openfoam.com
-    \\  /    A nd           |
-     \\/     M anipulation  |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | www.openfoam.com
+    \  /    A nd           |
+     \/     M anipulation  |
 -------------------------------------------------------------------------------
 License
     This file is part of OpenFOAM.
@@ -29,55 +29,71 @@ Group
 
 Description
     Macroscopic porous-electrode model of a capacitive deionization (CDI)
-    cell (Hemmatifar, Stadermann & Santiago, J. Phys. Chem. C 119 (2015)).
+    cell, for any number of regions (free liquid, electrodes), any
+    electrolyte (any number of ionic species of any valence), any
+    double-layer model and any external circuit. After Hemmatifar,
+    Stadermann & Santiago, J. Phys. Chem. C 119 (2015); the notation is the
+    one of that paper (doc/formulation.md), except that the potential phi
+    is called V.
 
-    The solver knows only the two transport equations (doc/formulation.md)
+    The solver knows only the transport equations of the ions, in every
+    region (mic = 0 outside the electrodes),
 
-        eps dc/dt + div(u c) - div(Deff grad c) = -mic dw/dt
-        div(Deff c grad V) = V_T mic dq/dt
+        eps dc_i/dt + div(u c_i)
+          - div(Deff,i (grad c_i + z_i c_i grad V/V_T)) = -mic dc_m,i/dt
 
-    with the coefficients eps, mic, Deff assembled zone by zone from
-    constant/transportProperties (zones). Everything that varies between
-    models and cases is behind two run-time selectable interfaces:
+    one for each species i, and the conservation of the ionic charge
+    (the sum of z_i times them, with the macropores electroneutral)
 
-      * edlModel (constant/edlProperties): the electric double layer. From c,
-        V and the electrode potential phiS it provides the stored charge q and
-        salt w of the micropores and their derivatives dq/dV, dw/dc
-        (modifiedDonnan: the closure of Hemmatifar et al.).
-      * externalCircuit (constant/circuitProperties): the circuit that fixes
-        the electrode potential phiE, as one scalar equation R(phiE, I, t) = 0
-        (voltageSource: Vext and a series resistance Rc).
+        div(kappa grad V) = V_T [ mic d(sum_i z_i c_m,i)/dt
+                                  - div(sum_i z_i Deff,i grad c_i) ]
 
-    Unknowns (top half of the cell, symmetry plane at y = 0)
-        c    salt concentration in the gap and in the electrode macropores
-        V    ionic potential of the solution
-        plus the state of the double-layer model (VD for modifiedDonnan)
+    with kappa = sum_i z_i^2 Deff,i c_i. Everything that varies between
+    models and cases is behind run-time selectable interfaces or in
+    dictionaries:
+
+      * electrolyte (constant/electrolyteProperties): the species, their
+        valences and diffusion coefficients;
+      * the regions (constant/regionProperties) with their mesh, coefficients
+        (constant/<region>/porousProperties) and, for an electrode, the
+        double layer (edlModel, constant/<region>/edlProperties): from c_i,
+        V and the potential phiS of the electrode it provides the micropore
+        concentrations c_m,i and their derivatives;
+      * externalCircuit (constant/circuitProperties): the equations R = 0
+        between the potentials of the electrodes it connects and their
+        currents.
+
+    The regions are coupled at their interfaces by the boundary condition
+    cdiCoupled (continuity of every c_i and of V, flux continuity). The flow
+    is not solved: phi is read from the time directories as the background
+    flow, e.g. the solution of a porous incompressible solver.
 
     Formulation
-      * Fully coupled in time: an outer (Picard / Newton-like) loop over V and
-        c inside every time step, no under-relaxation. Storage terms use
-        differences of the stored quantities (q - qOld)/dt and (w - wOld)/dt,
-        so salt and charge are conserved exactly in the storage terms.
-      * Conservative zone interfaces: eps-weighted storage and face
-        diffusivity/conductivity (harmonic interpolation), i.e. the flux of
-        salt and of charge is continuous: Deff,e dc/dy|e = Deff,s dc/dy|s.
-      * The circuit equation is solved inside the outer iteration by a Newton
-        step on phiE with the sensitivity dI/dphiE of the linearised V
-        equation (only if the circuit depends on the current).
+      * Fully coupled in time: an outer (Picard / Newton-like) loop inside
+        every time step, no under-relaxation, over all regions. Storage
+        terms use differences of the stored quantities (c_m,i - c_m,i^old)/dt,
+        so ions and charge are conserved exactly in the storage terms.
+      * The circuit equations are solved inside the outer iteration by
+        Newton steps on the potentials of the terminals, with the
+        sensitivities dI_k/dphi_l of the linearised V equations (one
+        sensitivity field per terminal).
+      * Electroneutrality: the species are solved one by one; after each
+        solve the concentrations of a cell are made electroneutral by scaling
+        the cations and the anions (electrolyte::neutralise).
 
-    Post-processing (Gamma(t), Sigma(t), current, outlet concentration, salt
-    balance, micropore counterion field) is done by the function objects
-    cdiDiagnostics and cdiFields of the library cdiFunctionObjects, called
-    from system/controlDict.
+    Post-processing (Gamma(t), Sigma(t), current, outlet concentration, ion
+    balance) is done by the function object cdiDiagnostics of the library
+    cdiFunctionObjects, called from system/controlDict.
 
 \*---------------------------------------------------------------------------*/
 
 #include "fvCFD.H"
+#include "regionProperties.H"
 #include "physicoChemicalConstants.H"
 #include "electrochemicalDimensions.H"
-#include "transportCoefficients.H"
-#include "edlModel.H"
+#include "electrolyte.H"
 #include "externalCircuit.H"
+#include "cdiRegion.H"
 #include "cdiControl.H"
 #include "cdiAnderson.H"
 
@@ -85,57 +101,171 @@ int main(int argc, char *argv[])
 {
     argList::addNote
     (
-        "Porous-electrode CDI cell: unified salt and potential equations "
-        "with run-time selectable double-layer model and external circuit."
+        "Porous-electrode CDI cell: transport of any electrolyte in coupled "
+        "regions, with run-time selectable double-layer model and external "
+        "circuit."
     );
 
     #include "setRootCaseLists.H"
     #include "createTime.H"
-    #include "createMesh.H"
 
-    // Outer-iteration settings: CDI dictionary of system/fvSolution
-    cdiControl cdi(mesh);
+    // Outer-iteration settings: CDI dictionary of system/cdiControlDict
+    cdiControl cdi(runTime);
 
     // Acceleration of the outer iteration of every time step
     cdiAnderson anderson(cdi.andersonDepth());
 
-    #include "createFields.H"
+    #include "createRegions.H"
 
-    // Plain numbers for the kernels, taken once from the dimensioned inputs
-    const scalar VTv = VT.value();
-    const scalar Fv = F.value();
+    const scalar VTv = elec.VT().value();
+    const scalar Fv = constant::physicoChemical::F.value();
+    const label nSpecies = elec.size();
+    const label nTerm = circuit.terminals().size();
 
-    // External current [A], >0 while charging
-    auto externalCurrent = [&](const scalar dt) -> scalar
+    // Currents into the electrodes [A], >0 while the electrode charges
+    // positively: I_k = dQ_k/dt, Q_k = -F int mic sum_i z_i c_m,i dV
+    auto terminalCurrents = [&](const scalar dt) -> List<scalar>
     {
-        const scalarField dQ
-        (
-            2*Fv*mic.primitiveField()
-           *(q.primitiveField() - qOld.primitiveField())/dt*cellArea
-        );
-        return -Wdepth*gSum(dQ);
+        List<scalar> I(nTerm, 0.0);
+
+        for (cdiRegion& r : regions)
+        {
+            if (r.terminal < 0)
+            {
+                continue;
+            }
+
+            const edlModel& edl = r.edl();
+            const scalar mic = r.coeff->mic();
+
+            scalar dQ = 0;
+
+            forAll(r.cellArea, celli)
+            {
+                scalar dSigma = 0;
+                for (label i = 0; i < nSpecies; ++i)
+                {
+                    dSigma +=
+                        elec.z(i)*(edl.cm(i)[celli] - edl.cmOld(i)[celli]);
+                }
+                dQ += Fv*mic*dSigma/dt*r.cellArea[celli];
+            }
+
+            reduce(dQ, sumOp<scalar>());
+            I[r.terminal] = -Wdepth*dQ;
+        }
+
+        return I;
     };
 
-    edl.correct();   // consistent initial state (q, w, state of the model)
+    // Concatenation of V/V_T and c_i/c0_i of all regions
+    label nUnknowns = 0;
+    for (const cdiRegion& r : regions)
+    {
+        nUnknowns += (1 + nSpecies)*r.mesh().nCells();
+    }
 
-    // Physical bounds of the electrode potential for the circuit iteration:
-    // those of the circuit, widened to the voltage stored in the double
-    // layers (non-zero when restarting for a discharge)
-    scalar phiELo = 0, phiEHi = 0;
-    circuit.bounds(runTime.value(), phiELo, phiEHi);
+    auto pack = [&](scalarField& x)
+    {
+        label k = 0;
+        for (cdiRegion& r : regions)
+        {
+            const label n = r.mesh().nCells();
+            const scalarField& Vi = r.V().primitiveField();
+            for (label i = 0; i < n; ++i)
+            {
+                x[k++] = Vi[i]/VTv;
+            }
+            for (label j = 0; j < nSpecies; ++j)
+            {
+                const scalarField& cj = r.c[j].primitiveField();
+                const scalar c0j = max(elec.c0(j), SMALL);
+                for (label i = 0; i < n; ++i)
+                {
+                    x[k++] = cj[i]/c0j;
+                }
+            }
+        }
+    };
+
+    auto unpack = [&](const scalarField& x)
+    {
+        label k = 0;
+        for (cdiRegion& r : regions)
+        {
+            const label n = r.mesh().nCells();
+            scalarField& Vi = r.V().primitiveFieldRef();
+            for (label i = 0; i < n; ++i)
+            {
+                Vi[i] = VTv*x[k++];
+            }
+            for (label j = 0; j < nSpecies; ++j)
+            {
+                scalarField& cj = r.c[j].primitiveFieldRef();
+                const scalar c0j = max(elec.c0(j), SMALL);
+                for (label i = 0; i < n; ++i)
+                {
+                    cj[i] = max(c0j*x[k++], cMin);
+                }
+            }
+        }
+    };
+
+    // Make the concentrations of every cell electroneutral and bounded
+    auto neutralise = [&](cdiRegion& r)
+    {
+        List<scalar> ci(nSpecies);
+
+        forAll(r.cellArea, celli)
+        {
+            for (label j = 0; j < nSpecies; ++j)
+            {
+                ci[j] = r.c[j][celli];
+            }
+
+            elec.neutralise(ci, cMin);
+
+            for (label j = 0; j < nSpecies; ++j)
+            {
+                r.c[j][celli] = ci[j];
+            }
+        }
+    };
+
+    // Consistent initial state (c_m,i, q_m, state of the models)
+    for (cdiRegion& r : regions)
+    {
+        if (r.electrode)
+        {
+            r.edl().correct();
+        }
+    }
+
+    // Physical bounds of the electrode potentials for the circuit
+    // iteration: those of the circuit, widened to the voltage stored in the
+    // double layers (non-zero when restarting for a discharge)
+    scalar phiLo = 0, phiHi = 0;
+    circuit.bounds(runTime.value(), phiLo, phiHi);
     {
         scalar stored = 0;
-        for (const label i : electrodeCells)
+        for (cdiRegion& r : regions)
         {
-            stored = max(stored, edl.potentialDrop(i));
+            if (r.electrode)
+            {
+                forAll(r.cellArea, celli)
+                {
+                    stored = max(stored, mag(r.edl().potentialDrop(celli)));
+                }
+            }
         }
         reduce(stored, maxOp<scalar>());
-        phiEHi = max(phiEHi, stored);
+        phiLo = min(phiLo, -stored);
+        phiHi = max(phiHi, stored);
     }
 
     Info<< "\nOperating point: ";
     circuit.describe(Info, runTime.value());
-    Info<< ", c0 = " << c0 << " mol/m3" << endl;
+    Info<< ", c0 = " << elec.c0() << " mol/m3" << endl;
 
     Info<< "\nStarting time loop\n" << endl;
 
@@ -143,17 +273,35 @@ int main(int argc, char *argv[])
     {
         Info<< "Time = " << runTime.timeName() << nl << endl;
 
-        #include "CourantNo.H"
-
         const dimensionedScalar& dtDim = runTime.deltaT();
         const scalar dt = dtDim.value();
 
-        edl.storeOldTimes();
-
-        // A circuit that does not depend on the current prescribes phiE
-        if (!circuit.coupled())
+        // Courant number of the flow
         {
-            setPhiE(circuit.phiE(runTime.value()));
+            scalar CoMax = 0, CoMean = 0;
+
+            for (cdiRegion& r : regions)
+            {
+                const scalarField sumPhi
+                (
+                    fvc::surfaceSum(mag(r.phi()))().primitiveField()
+                );
+                const scalarField& Vc = r.mesh().V().field();
+
+                CoMax = max(CoMax, 0.5*gMax(sumPhi/Vc)*dt);
+                CoMean = max(CoMean, 0.5*gSum(sumPhi)/gSum(Vc)*dt);
+            }
+
+            Info<< "Courant Number mean: " << CoMean
+                << " max: " << CoMax << endl;
+        }
+
+        for (cdiRegion& r : regions)
+        {
+            if (r.electrode)
+            {
+                r.edl().storeOldTimes();
+            }
         }
 
         if (cdi.verbose())
@@ -167,151 +315,132 @@ int main(int argc, char *argv[])
         // The history of the acceleration belongs to one time step
         anderson.reset(cdi.andersonDepth());
 
+        scalarField xPrev(nUnknowns), gAcc(nUnknowns);
+
         while (cdi.outerLoop())
         {
-            const scalarField cPrev(c.primitiveField());
-            const scalarField VPrev(V.primitiveField());
-            const scalar phiEPrev = phiE;
+            pack(xPrev);
+            const List<scalar> phiPrev(phiT);
 
-            // ---- ionic potential (charge balance) --------------------------
-            edl.correct();
+            // ---- ionic potential (charge balance) ------------------------
+            for (cdiRegion& r : regions)
             {
-                const volScalarField sigma("sigma", Deff*c);
-                const volScalarField a("a", VT*mic*dqdV/dtDim);
+                #include "solveV.H"
+            }
 
-                fvScalarMatrix VEqn
-                (
-                  - fvm::laplacian(sigma, V)
-                  + fvm::Sp(a, V)
-                 ==
-                  - VT*mic*(q - qOld)/dtDim
-                  + a*V
-                );
-                VEqn.solve();
+            // ---- external circuit  R(phi, I, t) = 0 ----------------------
+            #include "solveCircuit.H"
 
-                // ---- external circuit  R(phiE, I, t) = 0 ----------------------
-                // Scalar equation solved by Newton with the sensitivity of
-                // the linearised V equation:
-                //     (L + a) s = a,  s = dV/dphiE   (s = 0 where V is fixed)
-                //     dI/dphiE = W sum 2F p_m dq/dV (1 - s) A / dt
-                //     dphiE = -R/(dR/dphiE + dR/dI dI/dphiE)
-                // After the step V follows phiE (V += s dphiE).
-                // A plain fixed-point update of phiE diverges:
-                // I ~ Q/dt reacts violently to phiE.
-                if (circuit.coupled())
+            // ---- ions: one transport equation per species ----------------
+            for (cdiRegion& r : regions)
+            {
+                #include "solveSpecies.H"
+            }
+
+            // ---- convergence ---------------------------------------------
+            pack(gAcc);
+
+            residC = 0;
+            residV = 0;
+            {
+                label k = 0;
+                for (cdiRegion& r : regions)
                 {
-                    edl.correct();  // q for the new V
-                    const scalar I = externalCurrent(dt);
-
-                    const dimensionedScalar oneV
-                    (
-                        "oneV",
-                        dimElectricPotential,
-                        1.0
-                    );
-
-                    fvScalarMatrix sEqn
-                    (
-                      - fvm::laplacian(sigma, s)
-                      + fvm::Sp(a, s)
-                     ==
-                        a*oneV
-                    );
-                    // s only feeds a Newton step: a loose, warm-started solve
-                    // is enough
-                    dictionary sDict(mesh.solverDict(V.name()));
-                    sDict.set("relTol", scalar(0.01));
-                    sDict.set("tolerance", scalar(1e-8));
-                    sEqn.solve(sDict);
-
-                    scalar dIdPhi = 0;
-                    for (const label i : electrodeCells)
+                    const label n = r.mesh().nCells();
+                    for (label i = 0; i < n; ++i, ++k)
                     {
-                        dIdPhi += 2*Fv*mic[i]*dqdV[i]*(1 - s[i])/dt*cellArea[i];
+                        residV = max(residV, mag(gAcc[k] - xPrev[k]));
                     }
-                    reduce(dIdPhi, sumOp<scalar>());
-                    dIdPhi *= Wdepth;
-
-                    scalar R = 0, dRdPhiE = 0, dRdI = 0;
-                    circuit.residual
-                    (
-                        runTime.value(), phiE, I, R, dRdPhiE, dRdI
-                    );
-
-                    const scalar phiENew = max
-                    (
-                        phiELo,
-                        min(phiEHi, phiE - R/(dRdPhiE + dRdI*dIdPhi))
-                    );
-                    const scalar dPhi = phiENew - phiE;
-
-                    V.primitiveFieldRef() += s.primitiveField()*dPhi;
-                    V.correctBoundaryConditions();
-                    setPhiE(phiENew);
+                    for (label j = 0; j < nSpecies; ++j)
+                    {
+                        for (label i = 0; i < n; ++i, ++k)
+                        {
+                            residC = max
+                            (
+                                residC,
+                                mag(gAcc[k] - xPrev[k])
+                               *elec.c0(j)/max(elec.c0Max(), SMALL)
+                            );
+                        }
+                    }
                 }
             }
+            reduce(residC, maxOp<scalar>());
+            reduce(residV, maxOp<scalar>());
 
-            // ---- salt balance ----------------------------------------------
-            edl.correct();
+            residE = 0;
+            forAll(phiT, k)
             {
-                const volScalarField cCoeff("cCoeff", eps + mic*dwdc);
-                const volScalarField cSrc
-                (
-                    "cSrc",
-                  - mic*((w - wOld) - dwdc*(c - c.oldTime()))/dtDim
-                );
-
-                fvScalarMatrix cEqn
-                (
-                    cCoeff*fvm::ddt(c)
-                  + fvm::div(phi, c)
-                  - fvm::laplacian(Deff, c)
-                 ==
-                    cSrc
-                );
-                cEqn.solve();
-
-                c = max(c, dimensionedScalar("cMin", c.dimensions(), cMin));
-                c.correctBoundaryConditions();
+                residE = max(residE, mag(phiT[k] - phiPrev[k])/VTv);
             }
 
-            // ---- convergence -----------------------------------------------
-            const scalarField dc(mag(c.primitiveField() - cPrev));
-            const scalarField dV(mag(V.primitiveField() - VPrev));
-            residC = gMax(dc)/max(c0, SMALL);
-            residV = gMax(dV)/VTv;
-            residE = mag(phiE - phiEPrev)/VTv;
             const scalar resid = max(residC, max(residV, residE));
 
             if (cdi.verbose())
             {
                 // Signed changes of this iteration: extremes of alternating
                 // sign mean oscillation, a fixed sign means slow creep
-                const scalarField dVS(V.primitiveField() - VPrev);
-                const scalarField dcS(c.primitiveField() - cPrev);
-                const scalar nCells =
-                    returnReduce(scalar(dVS.size()), sumOp<scalar>());
+                scalar dVmax = -GREAT, dVmin = GREAT, dVsqr = 0;
+                scalar dcmax = -GREAT, dcmin = GREAT, dcsqr = 0;
+                scalar cminRel = GREAT, nV = 0, nc = 0;
+                {
+                    label k = 0;
+                    for (cdiRegion& r : regions)
+                    {
+                        const label n = r.mesh().nCells();
+                        for (label i = 0; i < n; ++i, ++k)
+                        {
+                            const scalar d = gAcc[k] - xPrev[k];
+                            dVmax = max(dVmax, d);
+                            dVmin = min(dVmin, d);
+                            dVsqr += sqr(d);
+                            nV += 1;
+                        }
+                        for (label j = 0; j < nSpecies; ++j)
+                        {
+                            for (label i = 0; i < n; ++i, ++k)
+                            {
+                                const scalar d = gAcc[k] - xPrev[k];
+                                dcmax = max(dcmax, d);
+                                dcmin = min(dcmin, d);
+                                dcsqr += sqr(d);
+                                nc += 1;
+                                cminRel = min(cminRel, gAcc[k]);
+                            }
+                        }
+                    }
+                }
+                reduce(dVmax, maxOp<scalar>());
+                reduce(dVmin, minOp<scalar>());
+                reduce(dcmax, maxOp<scalar>());
+                reduce(dcmin, minOp<scalar>());
+                reduce(cminRel, minOp<scalar>());
+                reduce(dVsqr, sumOp<scalar>());
+                reduce(dcsqr, sumOp<scalar>());
+                reduce(nV, sumOp<scalar>());
+                reduce(nc, sumOp<scalar>());
 
                 Info<< "    outer " << cdi.outerIter()
                     << ": resC " << residC
                     << " resV " << residV
                     << " resE " << residE
-                    << " | dV/VT max " << gMax(dVS)/VTv
-                    << " min " << gMin(dVS)/VTv
-                    << " rms " << Foam::sqrt(gSumSqr(dVS)/nCells)/VTv
-                    << " | dc/c0 max " << gMax(dcS)/c0
-                    << " min " << gMin(dcS)/c0
-                    << " rms " << Foam::sqrt(gSumSqr(dcS)/nCells)/c0
-                    << " | cmin/c0 " << gMin(c.primitiveField())/c0
+                    << " | dV/VT max " << dVmax
+                    << " min " << dVmin
+                    << " rms " << Foam::sqrt(dVsqr/max(nV, 1.0))
+                    << " | dc/c0 max " << dcmax
+                    << " min " << dcmin
+                    << " rms " << Foam::sqrt(dcsqr/max(nc, 1.0))
+                    << " | cmin/c0 " << cminRel
                     << " | anderson " << anderson.nStored() << nl;
             }
 
             cdi.setResidual(resid);
 
             // Anderson acceleration of the outer iteration: the sweep above
-            // maps (V, c) to new (V, c). The next iteration starts from the
-            // extrapolated state, except when this one has converged or was
-            // the last allowed one, which keep the result of the sweep.
+            // maps (V, c) of all regions to new (V, c). The next iteration
+            // starts from the extrapolated state, except when this one has
+            // converged or was the last allowed one, which keep the result
+            // of the sweep.
             if
             (
                 anderson.active()
@@ -319,45 +448,50 @@ int main(int argc, char *argv[])
              && cdi.outerIter() < cdi.nOuter()
             )
             {
-                const label nCells = mesh.nCells();
-                scalarField xAcc(2*nCells);
-                scalarField gAcc(2*nCells);
-
-                forAll(VPrev, i)
+                if (anderson.accelerate(xPrev, gAcc))
                 {
-                    xAcc[i] = VPrev[i]/VTv;
-                    xAcc[nCells + i] = cPrev[i]/c0;
-                    gAcc[i] = V[i]/VTv;
-                    gAcc[nCells + i] = c[i]/c0;
-                }
+                    unpack(gAcc);
 
-                if (anderson.accelerate(xAcc, gAcc))
-                {
-                    forAll(VPrev, i)
+                    for (cdiRegion& r : regions)
                     {
-                        V[i] = VTv*gAcc[i];
-                        c[i] = max(c0*gAcc[nCells + i], cMin);
+                        neutralise(r);
+                        r.V().correctBoundaryConditions();
+                        for (volScalarField& ci : r.c)
+                        {
+                            ci.correctBoundaryConditions();
+                        }
                     }
-
-                    V.correctBoundaryConditions();
-                    c.correctBoundaryConditions();
                 }
             }
         }
 
-        edl.correct();   // final consistent q, w and state for this time level
+        // Final consistent c_m,i, q_m and state for this time level
+        for (cdiRegion& r : regions)
+        {
+            if (r.electrode)
+            {
+                r.edl().correct();
+            }
+        }
+
+        const List<scalar> I(terminalCurrents(dt));
 
         Info<< "outer iters = " << cdi.outerIter()
             << ", residual = " << cdi.residual()
             << " (c " << residC << ", V " << residV
-            << ", phiE " << residE << ")";
-        if (circuit.coupled())
+            << ", phiE " << residE << ")"
+            << ", phiE = " << 0.5*(phiT[0] - phiT[nTerm - 1]) << " V,"
+            << " I = " << I[0] << " A"
+            << ", clock = " << runTime.elapsedClockTime() << " s"
+            << ", converged = " << label(cdi.converged()) << nl;
+
+        Info<< "terminals:";
+        forAll(phiT, k)
         {
-            Info<< ", phiE = " << phiE << " V,"
-                << " I = " << externalCurrent(dt) << " A";
+            Info<< " " << circuit.terminals()[k] << ": phi = " << phiT[k]
+                << " V, I = " << I[k] << " A;";
         }
-        Info<< ", clock = " << runTime.elapsedClockTime() << " s"
-            << ", converged = " << label(cdi.converged()) << nl << endl;
+        Info<< nl << endl;
 
         runTime.write();
     }

@@ -1,5 +1,6 @@
 cdiAnderson/cdiAnderson.C
 cdiControl/cdiControl.C
+cdiRegion/cdiRegion.C
 cdiFoam.C
 
 EXE = $(FOAM_USER_APPBIN)/cdiFoam

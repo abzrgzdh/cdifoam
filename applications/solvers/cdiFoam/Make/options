@@ -1,6 +1,7 @@
 EXE_INC = \
     -IcdiAnderson \
     -IcdiControl \
+    -IcdiRegion \
     -I../../../src/dimensions \
     -I../../../src/cdiModels/lnInclude \
     -I$(LIB_SRC)/finiteVolume/lnInclude \

@@ -26,11 +26,11 @@ Class
 
 Description
     Control of the outer (Picard / Newton-like) iterations inside every time
-    step of cdiFoam, in the manner of simpleControl and pimpleControl: it is
-    derived from solutionControl, reads its settings from the "CDI"
-    sub-dictionary of system/fvSolution and re-reads them at every time step,
-    so that they can be changed while the case is running
-    (runTimeModifiable).
+    step of cdiFoam, in the manner of simpleControl and pimpleControl. The
+    solver has several meshes (regions) and no single fvSolution: the control
+    reads its settings from the "CDI" sub-dictionary of system/cdiControlDict
+    and re-reads them at every time step, so that they can be changed while
+    the case is running (runTimeModifiable).
 
     \verbatim
     CDI
@@ -53,7 +53,7 @@ Description
 
     Usage in the solver
     \verbatim
-    cdiControl cdi(mesh);
+    cdiControl cdi(runTime);
 
     while (cdi.loop())              // time loop
     {
@@ -74,7 +74,8 @@ SourceFiles
 #ifndef cdiControl_H
 #define cdiControl_H
 
-#include "solutionControl.H"
+#include "Time.H"
+#include "IOdictionary.H"
 #include "Tuple2.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
@@ -87,10 +88,17 @@ namespace Foam
 \*---------------------------------------------------------------------------*/
 
 class cdiControl
-:
-    public solutionControl
 {
     // Private Data
+
+        //- The time
+        Time& time_;
+
+        //- system/cdiControlDict
+        IOdictionary dict_;
+
+        //- Name of the control sub-dictionary
+        const word dictName_;
 
         //- Maximum number of outer iterations per time step
         label nOuter_;
@@ -134,30 +142,25 @@ protected:
 
     // Protected Member Functions
 
-        //- Keep solutionControl::read(const bool) visible
-        using solutionControl::read;
-
-        //- Read the controls from the "CDI" dictionary of fvSolution
-        virtual bool read();
-
-        //- Not used: the time loop does not stop on convergence
-        virtual bool criteriaSatisfied();
+        //- Read the controls from the "CDI" dictionary of cdiControlDict
+        bool read();
 
 
 public:
 
     //- Runtime type information
-    TypeName("cdiControl");
+    ClassName("cdiControl");
 
 
     // Constructors
 
-        //- Construct from mesh and the name of the control sub-dictionary
-        cdiControl(fvMesh& mesh, const word& dictName = "CDI");
+        //- Construct from the time and the name of the control
+        //  sub-dictionary
+        explicit cdiControl(Time& runTime, const word& dictName = "CDI");
 
 
     //- Destructor
-    virtual ~cdiControl() = default;
+    ~cdiControl() = default;
 
 
     // Member Functions
@@ -210,7 +213,7 @@ public:
             //  step, then re-read the controls, apply the time-step
             //  schedule, reset the outer iteration counter and advance the
             //  time
-            virtual bool loop();
+            bool loop();
 
             //- Outer loop of the current time step: true while another
             //  outer iteration is allowed, i.e. until converged() or nOuter

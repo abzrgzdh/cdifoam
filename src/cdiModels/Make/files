@@ -4,8 +4,6 @@ regionCoefficients/regionCoefficients.C
 
 cdiCoupled/cdiCoupledFvPatchScalarField.C
 
-transportCoefficients/transportCoefficients.C
-
 edlModel/edlModel.C
 edlModel/edlModelNew.C
 edlModel/modifiedDonnan/modifiedDonnan.C
