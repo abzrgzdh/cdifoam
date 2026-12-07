@@ -1,0 +1,9 @@
+# Equilibrium charge and salt adsorption of the experiment (the dots of Fig. 6 of Nordstrand & Dutta,
+# Nano Select 3 (2022) 1021, after Fig. 3 of Hemmatifar et al. 2015), 20 mM KCl, cell voltage V = Vext.
+# Digitised from the 300 ppi rendering of the PDF, centres of the markers, axes calibrated on the ticks.
+# Uncertainty about +-0.15 C/g and +-0.15 mg/g. Replace by the measured data if you have them.
+V,Sigma,Gamma
+0.4,5.82,2.86
+0.6,10.31,5.64
+0.8,14.97,10.28
+1.0,22.19,13.73
