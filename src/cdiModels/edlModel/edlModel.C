@@ -60,11 +60,16 @@ Foam::volScalarField Foam::edlModel::makeField
 }
 
 
-void Foam::edlModel::initialiseW0()
+void Foam::edlModel::initialiseReference()
 {
-    for (const label celli : ctx_.cells)
+    const electrolyte& elec = ctx_.elec;
+
+    List<scalar> cm(elec.size());
+    uncharged(elec.c0(), cm);
+
+    forAll(cm, i)
     {
-        w0_[celli] = uncharged(ctx_.cRef);
+        cm0_[i] = dimensionedScalar("cm0", cm0_[i].dimensions(), cm[i]);
     }
 }
 
@@ -74,25 +79,52 @@ void Foam::edlModel::initialiseW0()
 Foam::edlModel::edlModel(const edlContext& ctx)
 :
     ctx_(ctx),
-    q_(makeField(ctx.mesh, "q", dimMoles/dimVolume)),
-    w_(makeField(ctx.mesh, "w", dimMoles/dimVolume)),
-    qOld_(makeField(ctx.mesh, "qOld", dimMoles/dimVolume)),
-    wOld_(makeField(ctx.mesh, "wOld", dimMoles/dimVolume)),
-    dqdV_
+    cm_(ctx.elec.size()),
+    cmOld_(ctx.elec.size()),
+    dcmdc_(ctx.elec.size()),
+    cm0_(ctx.elec.size()),
+    qm_(makeField(ctx.mesh, "qm", dimMoles/dimVolume)),
+    dqmdV_
     (
-        makeField(ctx.mesh, "dqdV", dimMoles/dimVolume/dimElectricPotential)
-    ),
-    dwdc_(makeField(ctx.mesh, "dwdc", dimless)),
-    w0_(makeField(ctx.mesh, "w0", dimMoles/dimVolume))
-{}
+        makeField(ctx.mesh, "dqmdV", dimMoles/dimVolume/dimElectricPotential)
+    )
+{
+    const electrolyte& elec = ctx.elec;
+
+    forAll(elec.names(), i)
+    {
+        const word& n = elec.names()[i];
+
+        const dimensionSet conc(dimMoles/dimVolume);
+
+        cm_.set(i, new volScalarField(makeField(ctx.mesh, "cm." + n, conc)));
+        cmOld_.set
+        (
+            i,
+            new volScalarField(makeField(ctx.mesh, "cmOld." + n, conc))
+        );
+        dcmdc_.set
+        (
+            i,
+            new volScalarField(makeField(ctx.mesh, "dcmdc." + n, dimless))
+        );
+        cm0_.set
+        (
+            i,
+            new volScalarField(makeField(ctx.mesh, "cm0." + n, conc))
+        );
+    }
+}
 
 
 // * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
 
 void Foam::edlModel::storeOldTimes()
 {
-    qOld_ = q_;
-    wOld_ = w_;
+    forAll(cm_, i)
+    {
+        cmOld_[i] = cm_[i];
+    }
 }
 
 

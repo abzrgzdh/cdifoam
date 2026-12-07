@@ -40,6 +40,66 @@ namespace edlModels
 }
 
 
+// * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
+
+Foam::scalar Foam::edlModels::modifiedDonnan::charge
+(
+    const UList<scalar>& ci,
+    const scalar x
+) const
+{
+    const electrolyte& elec = ctx_.elec;
+
+    scalar sigma = 0;
+
+    forAll(ci, j)
+    {
+        sigma += elec.z(j)*ci[j]*eMu_[j]*Foam::exp(-elec.z(j)*x);
+    }
+
+    return sigma;
+}
+
+
+Foam::scalar Foam::edlModels::modifiedDonnan::solveX
+(
+    const UList<scalar>& ci,
+    const scalar r,
+    scalar x
+) const
+{
+    const electrolyte& elec = ctx_.elec;
+
+    for (label it = 0; it < 100; ++it)
+    {
+        scalar sigma = 0, S2 = 0;
+
+        forAll(ci, j)
+        {
+            const scalar cmj =
+                ci[j]*eMu_[j]*Foam::exp(-elec.z(j)*x);
+
+            sigma += elec.z(j)*cmj;
+            S2 += sqr(elec.z(j))*cmj;
+        }
+
+        const scalar g = x - kappa_*sigma - r;
+        const scalar gp = 1 + kappa_*S2;
+
+        // Damp huge steps
+        const scalar dx = max(min(-g/gp, scalar(2)), scalar(-2));
+        x += dx;
+
+        if (mag(dx) < 1e-13*(1 + mag(x)))
+        {
+            break;
+        }
+    }
+
+    return x;
+}
+
+
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
 Foam::edlModels::modifiedDonnan::modifiedDonnan
@@ -55,27 +115,12 @@ Foam::edlModels::modifiedDonnan::modifiedDonnan
         dimCapacitance/dimVolume,
         dict.subDict(typeName + "Coeffs")
     ),
-    muAtt_
-    (
-        dimensionedScalar
-        (
-            "muAtt",
-            dimless,
-            dict.subDict(typeName + "Coeffs")
-        ).value()
-    ),
-    eMu_(Foam::exp(muAtt_)),
-    beta_
-    (
-        dimensionedScalar
-        (
-            "beta",
-            2*constant::physicoChemical::F*Foam::exp(muAtt_)/(Cm_*ctx.VT)
-        ).value()
-    ),
+    muAtt_(ctx.elec.size()),
+    eMu_(ctx.elec.size()),
     kappa_
     (
-        (2*constant::physicoChemical::F/Cm_).value()*eMu_
+        constant::physicoChemical::F.value()
+       /(Cm_.value()*ctx.elec.VT().value())
     ),
     VD_
     (
@@ -90,25 +135,38 @@ Foam::edlModels::modifiedDonnan::modifiedDonnan
         ctx.mesh
     )
 {
-    // Gap cells carry no micropores: VD, q, w and their derivatives stay 0
-    boolList isElectrode(ctx.mesh.nCells(), false);
-    for (const label celli : ctx.cells)
+    const dictionary& coeffs = dict.subDict(typeName + "Coeffs");
+    const electrolyte& elec = ctx.elec;
+
+    if (Cm_.value() <= 0)
     {
-        isElectrode[celli] = true;
+        FatalIOErrorInFunction(coeffs)
+            << "Cm must be positive" << nl << exit(FatalIOError);
     }
 
-    forAll(isElectrode, celli)
+    if (coeffs.isDict("muAtt"))
     {
-        if (!isElectrode[celli])
+        const dictionary& md = coeffs.subDict("muAtt");
+
+        forAll(elec.names(), i)
         {
-            VD_[celli] = 0;
+            muAtt_[i] = md.get<scalar>(elec.names()[i]);
         }
+    }
+    else
+    {
+        muAtt_ = coeffs.get<scalar>("muAtt");
+    }
+
+    forAll(muAtt_, i)
+    {
+        eMu_[i] = Foam::exp(muAtt_[i]);
     }
 
     Info<< "    Cm = " << Cm_.value() << " F/m3, muAtt = " << muAtt_
-        << ", beta = " << beta_ << " m3/mol" << endl;
+        << ", kappa = " << kappa_ << " m3/mol" << endl;
 
-    initialiseW0();
+    initialiseReference();
 }
 
 
@@ -116,37 +174,44 @@ Foam::edlModels::modifiedDonnan::modifiedDonnan
 
 void Foam::edlModels::modifiedDonnan::correct()
 {
-    const scalar VTv = ctx_.VT.value();
+    const electrolyte& elec = ctx_.elec;
+    const label nSpecies = elec.size();
+    const scalar VTv = elec.VT().value();
 
-    for (const label i : ctx_.cells)
+    List<scalar> ci(nSpecies);
+
+    forAll(VD_, i)
     {
-        const scalar ci = max(ctx_.c[i], ctx_.cMin);
-        const scalar r  = (ctx_.phiS[i] - ctx_.V[i])/VTv;
-        scalar x = VD_[i]/VTv;
-
-        for (label it = 0; it < 100; ++it)
+        for (label j = 0; j < nSpecies; ++j)
         {
-            const scalar g  = x + beta_*ci*Foam::sinh(x) - r;
-            const scalar gp = 1 + beta_*ci*Foam::cosh(x);
-            scalar dx = -g/gp;
-            dx = max(min(dx, scalar(2)), scalar(-2));  // damp huge steps
-            x += dx;
-
-            if (mag(dx) < 1e-13*(1 + mag(x)))
-            {
-                break;
-            }
+            ci[j] = max(ctx_.c[j][i], ctx_.cMin);
         }
 
-        const scalar sh = Foam::sinh(x);
-        const scalar ch = Foam::cosh(x);
-        const scalar gp = 1 + beta_*ci*ch;
+        const scalar r = (ctx_.phiS[i] - ctx_.V[i])/VTv;
+        const scalar x = solveX(ci, r, VD_[i]/VTv);
+
+        scalar sigma = 0, S2 = 0;
+
+        for (label j = 0; j < nSpecies; ++j)
+        {
+            const scalar cmj = ci[j]*eMu_[j]*Foam::exp(-elec.z(j)*x);
+
+            cm_[j][i] = cmj;
+            sigma += elec.z(j)*cmj;
+            S2 += sqr(elec.z(j))*cmj;
+        }
+
+        const scalar gp = 1 + kappa_*S2;
+
+        for (label j = 0; j < nSpecies; ++j)
+        {
+            dcmdc_[j][i] =
+                cm_[j][i]/ci[j]*(1 - elec.z(j)*kappa_*sigma/gp);
+        }
 
         VD_[i] = VTv*x;
-        q_[i] = -ci*eMu_*sh;
-        w_[i] =  ci*eMu_*ch;
-        dqdV_[i] =  ci*eMu_*ch/(VTv*gp);
-        dwdc_[i] =  eMu_*(ch + beta_*ci)/gp;
+        qm_[i] = 0.5*sigma;
+        dqmdV_[i] = 0.5*S2/(VTv*gp);
     }
 
     VD_.correctBoundaryConditions();
@@ -158,15 +223,43 @@ Foam::scalar Foam::edlModels::modifiedDonnan::potentialDrop
     const label celli
 ) const
 {
-    const scalar ci = max(ctx_.c[celli], ctx_.cMin);
+    const electrolyte& elec = ctx_.elec;
 
-    return VD_[celli] + kappa_*ci*Foam::sinh(VD_[celli]/ctx_.VT.value());
+    List<scalar> ci(elec.size());
+
+    forAll(ci, j)
+    {
+        ci[j] = max(ctx_.c[j][celli], ctx_.cMin);
+    }
+
+    const scalar VTv = elec.VT().value();
+    const scalar x = VD_[celli]/VTv;
+
+    return VTv*(x - kappa_*charge(ci, x));
 }
 
 
-Foam::scalar Foam::edlModels::modifiedDonnan::uncharged(const scalar c) const
+void Foam::edlModels::modifiedDonnan::uncharged
+(
+    const UList<scalar>& c,
+    List<scalar>& cm
+) const
 {
-    return c*eMu_;
+    const electrolyte& elec = ctx_.elec;
+
+    List<scalar> ci(c);
+
+    forAll(ci, j)
+    {
+        ci[j] = max(ci[j], ctx_.cMin);
+    }
+
+    const scalar x = solveX(ci, 0, 0);
+
+    forAll(cm, j)
+    {
+        cm[j] = ci[j]*eMu_[j]*Foam::exp(-elec.z(j)*x);
+    }
 }
 
 

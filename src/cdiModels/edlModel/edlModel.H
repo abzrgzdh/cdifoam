@@ -28,46 +28,56 @@ Group
     grpCDIModels
 
 Description
-    Abstract base class of the electric-double-layer (EDL) closures of cdiFoam.
+    Abstract base class of the electric-double-layer (EDL) closures of
+    cdiFoam, for any number of ionic species of any valence.
 
     The solver does not know how the micropores (or the diffuse layer) store
-    charge and salt. It only needs, in every electrode cell, the stored charge
-    q and salt w [mol/m3 of micropore volume] and two derivatives that
-    linearise them:
+    ions and charge. In every cell of an electrode region it needs, for each
+    species i, the micropore concentration c_m,i, and the linearisation of
+    the closure:
 
-        q(c, phiS - V)   net charge in the micropores
-                         (the sign is that of the stored counter-ions of a
-                         positive phiS - V, i.e. q < 0 while charging)
-        w(c, phiS - V)   salt (sum of both ions) in the micropores
-        dqdV  = dq/dV|c,   dwdc = dw/dc|V      [mol/(m3 V)] and [-]
+        c_m,i(c, V, phiS)   micropore concentration of the species i
+        q_m = (1/2) sum_i z_i c_m,i
+                            net charge density of the micropores: the q_m of
+                            Hemmatifar et al. (2015), 2 q_m = c_m+ - c_m-
+        dqmdV  = dq_m/dV|c      [mol/(m3 V)]
+        dcmdc_i                 derivative of c_m,i with respect to c_i when
+                                all macropore concentrations are scaled
+                                together, c_j -> lambda c_j (a direction in
+                                which the electroneutrality of the
+                                macropores is kept), divided by c_i [-]
 
-    where phiS is the potential of the solid (electrode) matrix and V the
-    ionic potential of the solution in the macropores. The closure depends on
-    the two potentials only through the difference phiS - V, so the solver
-    can shift V and phiS together (dq/dphiS = -dq/dV); this is what the
-    external-circuit iteration relies on.
+    where c_i are the macropore concentrations (c_M,i), V the ionic potential
+    of the solution in the macropores and phiS the potential of the solid
+    (electrode) matrix, set by the circuit. All concentrations are per
+    volume of micropores. The closure depends on the two potentials only
+    through the difference phiS - V, so the solver can shift V and phiS
+    together (dq_m/dphiS = -dq_m/dV); the external-circuit iteration relies
+    on it.
 
     Everything else is the business of the model: its parameters
-    (<model>Coeffs of constant/edlProperties), its internal state fields,
-    which are read from and written to the time directories (e.g. VD of
-    modifiedDonnan), and the algebraic or ODE closure that gives q and w.
+    (<model>Coeffs of constant/<region>/edlProperties), its internal state
+    fields, which are read from and written to the time directories (e.g. VD
+    of modifiedDonnan), and the algebraic or ODE closure.
 
-    A model creates and registers the fields q, w, qOld, wOld, dqdV, dwdc and
-    w0 (w of the uncharged electrode in equilibrium with the reference
-    concentration cRef: the reference of the stored-salt diagnostics). The
-    function objects take q, w and w0 from the registry and know nothing else
-    about the model.
+    A model creates and registers (in the mesh of its region) the fields
+    cm.<i>, cmOld.<i>, dcmdc.<i>, cm0.<i> (micropore concentration of the
+    uncharged electrode in equilibrium with the reference concentration
+    c0_i of the electrolyte: the reference of the stored-ion diagnostics),
+    qm and dqmdV. The function objects take them from the registry and know
+    nothing about the model.
 
     Adding a model
     \verbatim
         1. derive from edlModel, TypeName("myModel")
         2. constructor (const dictionary&, const edlContext&); read
-           dict.subDict("myModelCoeffs"); call initialiseW0() at its end
+           dict.subDict("myModelCoeffs"); call initialiseReference() at its
+           end
         3. implement correct(), potentialDrop(), uncharged()
         4. defineTypeNameAndDebug + addToRunTimeSelectionTable
            (edlModel, myModel, dictionary) in myModel.C and add the file to
            Make/files
-        5. doubleLayerModel myModel;  in constant/edlProperties
+        5. doubleLayerModel myModel;  in constant/<region>/edlProperties
     \endverbatim
 
 SourceFiles
@@ -85,6 +95,8 @@ SourceFiles
 #include "dimensionedScalar.H"
 #include "runTimeSelectionTables.H"
 #include "autoPtr.H"
+#include "PtrList.H"
+#include "electrolyte.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -96,14 +108,17 @@ namespace Foam
 \*---------------------------------------------------------------------------*/
 
 //- What the solver hands to an EDL model: the fields it reads (never owned
-//  by the model) and the constants of the transport equations
+//  by the model) and the electrolyte
 struct edlContext
 {
-    //- The mesh
+    //- The mesh of the electrode region
     const fvMesh& mesh;
 
-    //- Salt concentration in the macropores [mol/m3]
-    const volScalarField& c;
+    //- The electrolyte: species, valences, reference concentrations
+    const electrolyte& elec;
+
+    //- Macropore concentrations c_i of the species [mol/m3]
+    const PtrList<volScalarField>& c;
 
     //- Ionic potential of the solution in the macropores [V]
     const volScalarField& V;
@@ -111,16 +126,7 @@ struct edlContext
     //- Potential of the solid (electrode) matrix [V], set by the circuit
     const volScalarField& phiS;
 
-    //- Cells where the closure is solved (the electrode cellZone)
-    const labelList& cells;
-
-    //- Thermal voltage kT/e [V]
-    const dimensionedScalar& VT;
-
-    //- Reference (inlet) concentration [mol/m3]
-    const scalar cRef;
-
-    //- Lower bound of c inside the closure [mol/m3]
+    //- Lower bound of the concentrations inside the closure [mol/m3]
     const scalar cMin;
 };
 
@@ -147,24 +153,24 @@ protected:
         //- Solver data
         const edlContext ctx_;
 
-        //- Micropore charge [mol/m3]
-        volScalarField q_;
+        //- Micropore concentrations c_m,i [mol/m3] and the previous time
+        //  level
+        PtrList<volScalarField> cm_;
+        PtrList<volScalarField> cmOld_;
 
-        //- Micropore salt [mol/m3]
-        volScalarField w_;
+        //- dc_m,i/dc_i for a common scaling of the macropore
+        //  concentrations, divided by c_i [-]
+        PtrList<volScalarField> dcmdc_;
 
-        //- Previous time level of q and w
-        volScalarField qOld_;
-        volScalarField wOld_;
+        //- Micropore concentrations of the uncharged electrode at the
+        //  reference concentrations [mol/m3]
+        PtrList<volScalarField> cm0_;
 
-        //- dq/dV at fixed c [mol/(m3 V)]
-        volScalarField dqdV_;
+        //- Net micropore charge density q_m [mol/m3]
+        volScalarField qm_;
 
-        //- dw/dc at fixed V [-]
-        volScalarField dwdc_;
-
-        //- Salt of the uncharged electrode at cRef [mol/m3]
-        volScalarField w0_;
+        //- dq_m/dV at fixed c [mol/(m3 V)]
+        volScalarField dqmdV_;
 
 
     // Protected Member Functions
@@ -177,9 +183,9 @@ protected:
             const dimensionSet& dims
         );
 
-        //- Fill w0 with uncharged(cRef); call at the end of the constructor
+        //- Fill cm0 with uncharged(c0); call at the end of the constructor
         //  of the derived class
-        void initialiseW0();
+        void initialiseReference();
 
 
 public:
@@ -227,18 +233,24 @@ public:
 
         // Access
 
-            const volScalarField& q() const { return q_; }
-            const volScalarField& w() const { return w_; }
-            const volScalarField& qOld() const { return qOld_; }
-            const volScalarField& wOld() const { return wOld_; }
-            const volScalarField& dqdV() const { return dqdV_; }
-            const volScalarField& dwdc() const { return dwdc_; }
-            const volScalarField& w0() const { return w0_; }
+            const volScalarField& cm(const label i) const { return cm_[i]; }
+            const volScalarField& cmOld(const label i) const
+            {
+                return cmOld_[i];
+            }
+            const volScalarField& dcmdc(const label i) const
+            {
+                return dcmdc_[i];
+            }
+            const volScalarField& cm0(const label i) const { return cm0_[i]; }
+            const volScalarField& qm() const { return qm_; }
+            const volScalarField& dqmdV() const { return dqmdV_; }
 
         // Closure
 
             //- Evaluate the closure for the current c, V and phiS: update the
-            //  internal state, q, w, dqdV and dwdc in the electrode cells
+            //  internal state, c_m,i, q_m, dq_m/dV and dc_m,i/dc_i in all
+            //  cells of the region
             virtual void correct() = 0;
 
             //- phiS - V in cell celli that is in equilibrium with the stored
@@ -246,11 +258,16 @@ public:
             //  rebuilt as phiS minus this
             virtual scalar potentialDrop(const label celli) const = 0;
 
-            //- Salt in the micropores of the uncharged electrode in
-            //  equilibrium with the concentration c [mol/m3]
-            virtual scalar uncharged(const scalar c) const = 0;
+            //- Micropore concentrations cm (one per species) of the
+            //  uncharged electrode, phiS - V = 0, in equilibrium with the
+            //  macropore concentrations c [mol/m3]
+            virtual void uncharged
+            (
+                const UList<scalar>& c,
+                List<scalar>& cm
+            ) const = 0;
 
-            //- Start of a time step: remember q and w of the previous level
+            //- Start of a time step: remember c_m,i of the previous level
             void storeOldTimes();
 };
 

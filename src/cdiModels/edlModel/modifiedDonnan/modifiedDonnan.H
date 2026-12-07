@@ -28,32 +28,43 @@ Group
     grpCDIModels
 
 Description
-    Modified-Donnan (mD) micropores with a Stern layer and a constant
-    non-electrostatic adsorption energy (Hemmatifar, Stadermann & Santiago,
-    J. Phys. Chem. C 119 (2015) 24681, Eqs. 1-2 and 11-13):
+    Modified-Donnan (mD) micropores with a Stern layer and a non-electrostatic
+    adsorption energy, for any number of species of any valence
+    (Hemmatifar, Stadermann & Santiago, J. Phys. Chem. C 119 (2015) 24681,
+    Eqs. 1-2 and 8; Biesheuvel, Fu & Bazant, Russ. J. Electrochem. 48 (2012)
+    580, Eqs. 5-8):
 
-        c_m,i = c exp(-z_i dphi_D/V_T + mu_att)
-        phi_S - V = dphi_m + dphi_D,    2 F q = -C_m dphi_m
+        c_m,i = c_i exp(-z_i dphi_D/V_T + mu_att,i)
+        phi_S - V = dphi_m + dphi_D,    2 F q_m = F sum_i z_i c_m,i = -C_m dphi_m
 
-    which gives, with x = dphi_D/V_T,
+    With x = dphi_D/V_T and kappa = F/(C_m V_T) the unknown x of a cell is
+    the root of the monotonic function
 
-        q = -c e^mu sinh(x),   w = c e^mu cosh(x)
-        phi_S - V = V_T x + (2F/C_m) c e^mu sinh(x)
+        g(x) = x - kappa sum_i z_i c_i exp(mu_i - z_i x) - (phi_S - V)/V_T
 
-    The last equation is solved per cell with a damped Newton iteration for
-    the Donnan potential. VD = dphi_D [V] is the state of the model: it is
-    read from and written to the time directories (it also warm-starts the
-    Newton iteration and, with potentialDrop(), rebuilds V on restart).
+    (a damped Newton iteration per cell). For a binary electrolyte with
+    z = +-1 and equal mu_att it is Eq. 13 of Hemmatifar et al.,
+    (phi_S - V)/V_T = x + (2F/(C_m V_T)) c e^mu sinh(x). With S2 =
+    sum_i z_i^2 c_m,i and g' = 1 + kappa S2
+
+        dq_m/dV|c   = S2/(2 V_T g')
+        dc_m,i/dlambda/c_i = (c_m,i/c_i)(1 - z_i kappa 2 q_m/g')
+
+    VD = dphi_D [V] is the state of the model: it is read from and written to
+    the time directories (it also warm-starts the Newton iteration and, with
+    potentialDrop(), rebuilds V on restart).
 
 Usage
-    constant/edlProperties
+    constant/<region>/edlProperties
     \verbatim
     doubleLayerModel    modifiedDonnan;
 
     modifiedDonnanCoeffs
     {
         Cm      150e6;      // micropore volumetric capacitance [F/m3]
-        muAtt   1.5;        // non-electrostatic adsorption energy [kT]
+        muAtt   1.5;        // non-electrostatic adsorption energy [kT] of
+                            // all species, or one value per species:
+                            // muAtt { K 1.5; Cl 1.5; }
     }
     \endverbatim
 
@@ -87,20 +98,32 @@ class modifiedDonnan
         //- Micropore volumetric capacitance C_m [F/m3]
         const dimensionedScalar Cm_;
 
-        //- Non-electrostatic adsorption energy mu_att [kT]
-        const scalar muAtt_;
+        //- Non-electrostatic adsorption energies mu_att,i [kT]
+        scalarList muAtt_;
 
-        //- exp(mu_att)
-        const scalar eMu_;
+        //- exp(mu_att,i)
+        scalarList eMu_;
 
-        //- beta = 2 F exp(mu_att)/(C_m V_T) [m3/mol]
-        const scalar beta_;
-
-        //- 2 F exp(mu_att)/C_m [V m3/mol]
+        //- kappa = F/(C_m V_T) [m3/mol]
         const scalar kappa_;
 
         //- Donnan potential drop of the micropores [V]
         volScalarField VD_;
+
+
+    // Private Member Functions
+
+        //- Root x of g(x) for the macropore concentrations ci (>= cMin) and
+        //  r = (phi_S - V)/V_T, from the starting value x
+        scalar solveX
+        (
+            const UList<scalar>& ci,
+            const scalar r,
+            scalar x
+        ) const;
+
+        //- sum_i z_i c_i exp(mu_i - z_i x)
+        scalar charge(const UList<scalar>& ci, const scalar x) const;
 
 
 public:
@@ -121,14 +144,19 @@ public:
 
     // Member Functions
 
-        //- Newton solution for dphi_D in every electrode cell; q, w, dqdV, dwdc
+        //- Newton solution for dphi_D in every cell; c_m,i, q_m, dq_m/dV,
+        //  dc_m,i/dc_i
         virtual void correct();
 
-        //- V_T x + (2F/C_m) c e^mu sinh(x)
+        //- V_T (x - kappa sum_i z_i c_i exp(mu_i - z_i x))
         virtual scalar potentialDrop(const label celli) const;
 
-        //- c e^mu
-        virtual scalar uncharged(const scalar c) const;
+        //- c_m,i of the root x of g at phi_S - V = 0
+        virtual void uncharged
+        (
+            const UList<scalar>& c,
+            List<scalar>& cm
+        ) const;
 };
 
 
