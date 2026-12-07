@@ -1,9 +1,9 @@
 /*---------------------------------------------------------------------------*\
   =========                 |
-  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | www.openfoam.com
-    \\  /    A nd           |
-     \\/     M anipulation  |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | www.openfoam.com
+    \  /    A nd           |
+     \/     M anipulation  |
 -------------------------------------------------------------------------------
 License
     This file is part of OpenFOAM.
@@ -28,68 +28,99 @@ Group
     grpCDIFunctionObjects
 
 Description
-    Integral diagnostics of a cdiFoam run (Hemmatifar et al., 2015):
+    Integral diagnostics of a cdiFoam run, every time step, over all regions
+    of the cell (per mass of both electrodes, as in Hemmatifar et al., J.
+    Phys. Chem. C 119 (2015) 24681, Eqs. 21-24):
 
-        c_out/c0 (flux weighted and area averaged) at the outlet patch
-        Gamma_vol  salt stored in the micropores            [mg/g]
-        Gamma_out  salt removed from the stream (outflow)   [mg/g]
-        Gamma_inv  change of salt in gap and macropores     [mg/g]
-        Sigma      transferred charge                       [C/g]
-        I_ext      external current                         [A]
-        balance    Gamma_vol + Gamma_inv - Gamma_out        [mg/g]
+      * c_out_flux/c0, c_out_area/c0: flux- and area-weighted outlet
+        concentration of the ions, sum_i c_out,i/sum_i c0_i (and, from the
+        last columns, c_out,i/c0_i of every species);
+      * Gamma_vol: salt stored in the micropores of the electrodes,
+        (1/m_tot) int p_m sum_i (c_m,i - c_m,i^0) dV / nu M_w, with nu the
+        number of ions of a salt unit (2 for KCl) and M_w its molar mass;
+      * Gamma_inv: change of the salt in the macropores and the gap;
+      * Gamma_out: salt removed from the stream, int Q sum_i (c0_i -
+        c_out,i) dt / nu M_w / m_tot;
+      * Sigma: charge stored in an electrode, F int p_m sum_i z_i c_m,i dV,
+        averaged over the electrodes, per mass [C/g];
+      * I_ext: its time derivative [A];
+      * balance = Gamma_vol + Gamma_inv - Gamma_out (zero for a conservative
+        solution).
 
-    All per total dry electrode mass (both electrodes, as in the paper). They
-    are computed from fields that cdiFoam registers, whatever the double-layer
-    model: c, phi, the stored charge q and salt w of the micropores, w0 (salt
-    of the uncharged electrode at the inlet concentration), the storage
-    factor eps, the micropore fraction mic and the electrode indicator maskE.
-
-    Gamma_out is initialised from the stored salt, so the balance starts at
-    zero also after a restart.
+    The stored quantities are taken from the registry of the electrode
+    regions (cm.<i>, cm0.<i>, c.<i>, eps, mic), so the function object does
+    not know the double-layer model.
 
 Usage
+    system/cdiDiagnostics
     \verbatim
     cdiDiagnostics
     {
         type            cdiDiagnostics;
         libs            (cdiFunctionObjects);
+        electrodeRegions (anode cathode);
+        outletRegion    gap;
         outletPatch     outlet;
         writeControl    timeStep;
         writeInterval   1;
+
+        // optional, default constant/cdiProperties
+        // W 0.02; thickness 2e-4; mtot 1.42e-3;
+        // salt { Mw 74.55e-3; ionsPerUnit 2; }
     }
     \endverbatim
+    Output: postProcessing/cdiDiagnostics/<startTime>/cdiDiagnostics.dat
 
-    Output: postProcessing/<name>/<startTime>/cdiDiagnostics.dat
+SourceFiles
+    cdiDiagnostics.C
+
 \*---------------------------------------------------------------------------*/
 
 #ifndef functionObjects_cdiDiagnostics_H
 #define functionObjects_cdiDiagnostics_H
 
-#include "fvMeshFunctionObject.H"
+#include "timeFunctionObject.H"
 #include "writeFile.H"
-#include "cdiProperties.H"
+#include "electrolyte.H"
+#include "fvMesh.H"
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 namespace Foam
 {
 namespace functionObjects
 {
 
+/*---------------------------------------------------------------------------*\
+                       Class cdiDiagnostics Declaration
+\*---------------------------------------------------------------------------*/
+
 class cdiDiagnostics
 :
-    public fvMeshFunctionObject,
+    public timeFunctionObject,
     public writeFile
 {
-    // Private data
+    // Private Data
 
-        cdiProperties p_;
+        //- Names of the electrode regions
+        wordList electrodes_;
 
-        word outletName_;
+        //- Region and patch of the outlet
+        word outletRegion_;
+        word outletPatch_;
 
-        //- Cells of the electrode (maskE > 0.5)
-        labelList electrodeCells_;
+        //- Electrolyte (species, reference concentrations)
+        autoPtr<electrolyte> elec_;
 
-        //- Micropore charge at the previous time step [mol/m3]
-        scalarField qPrev_;
+        //- Electrode width [m], z-extent of the 2D mesh [m], dry mass of
+        //  both electrodes [kg]
+        scalar W_, thickness_, mtot_;
+
+        //- Molar mass of the salt unit [kg/mol], ions per salt unit
+        scalar Mw_, nu_;
+
+        //- Charge of the electrodes at the previous time step [C]
+        scalarField QPrev_;
 
         label lastIndex_;
         scalar GammaOut_;
@@ -97,16 +128,19 @@ class cdiDiagnostics
         // Latest results
         scalar cOutFlux_, cOutArea_;
         scalar GammaVol_, GammaInv_, Sigma_, I_;
+        scalarField cOutFluxI_;
+
 
     // Private Member Functions
 
-        //- Stored salt and charge of the current fields
+        const fvMesh& region(const word& name) const;
+
+        //- Stored salt, charge of every electrode [C] of the current fields
         void state
         (
-            scalarField& q,
             scalar& GammaVol,
             scalar& GammaInv,
-            scalar& Sigma
+            scalarField& Q
         ) const;
 
         //- Initialise from the current fields (start / restart)
@@ -142,17 +176,24 @@ public:
 
     // Member Functions
 
-        //- Read the dictionary and the case properties
+        //- Read the controls
         virtual bool read(const dictionary& dict);
 
-        //- Evaluate the current time step
+        //- Evaluate the diagnostics
         virtual bool execute();
 
-        //- Evaluate the current time step and write the output line
+        //- Write the diagnostics
         virtual bool write();
 };
+
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 } // End namespace functionObjects
 } // End namespace Foam
 
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
 #endif
+
+// ************************************************************************* //

@@ -1,9 +1,9 @@
 /*---------------------------------------------------------------------------*\
   =========                 |
-  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | www.openfoam.com
-    \\  /    A nd           |
-     \\/     M anipulation  |
+  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \    /   O peration     | www.openfoam.com
+    \  /    A nd           |
+     \/     M anipulation  |
 -------------------------------------------------------------------------------
 License
     This file is part of OpenFOAM.
@@ -25,8 +25,10 @@ License
 
 #include "cdiDiagnostics.H"
 #include "addToRunTimeSelectionTable.H"
+#include "IOdictionary.H"
 #include "volFields.H"
 #include "surfaceFields.H"
+#include "physicoChemicalConstants.H"
 
 // * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
 
@@ -39,6 +41,7 @@ namespace functionObjects
 }
 }
 
+
 // * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
 
 Foam::functionObjects::cdiDiagnostics::cdiDiagnostics
@@ -48,9 +51,15 @@ Foam::functionObjects::cdiDiagnostics::cdiDiagnostics
     const dictionary& dict
 )
 :
-    fvMeshFunctionObject(name, runTime, dict),
-    writeFile(obr_, name, typeName, dict),
-    outletName_("outlet"),
+    timeFunctionObject(name, runTime),
+    writeFile(runTime, name, typeName, dict),
+    outletRegion_("gap"),
+    outletPatch_("outlet"),
+    W_(0.02),
+    thickness_(2e-4),
+    mtot_(1.42e-3),
+    Mw_(74.55e-3),
+    nu_(2),
     lastIndex_(-1),
     GammaOut_(0),
     cOutFlux_(0),
@@ -64,23 +73,83 @@ Foam::functionObjects::cdiDiagnostics::cdiDiagnostics
 }
 
 
+// * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
+
+const Foam::fvMesh& Foam::functionObjects::cdiDiagnostics::region
+(
+    const word& name
+) const
+{
+    return time_.lookupObject<fvMesh>(name);
+}
+
+
 // * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * * //
 
 bool Foam::functionObjects::cdiDiagnostics::read(const dictionary& dict)
 {
-    fvMeshFunctionObject::read(dict);
+    timeFunctionObject::read(dict);
     writeFile::read(dict);
 
-    outletName_ = dict.getOrDefault<word>("outletPatch", "outlet");
+    electrodes_ = dict.get<wordList>("electrodeRegions");
+    outletRegion_ = dict.getOrDefault<word>("outletRegion", "gap");
+    outletPatch_ = dict.getOrDefault<word>("outletPatch", "outlet");
 
-    p_.read(mesh_, dict);
+    // Case parameters: function-object dictionary, constant/cdiProperties,
+    // default
+    IOdictionary cdiProperties
+    (
+        IOobject
+        (
+            "cdiProperties",
+            time_.constant(),
+            time_,
+            IOobject::MUST_READ,
+            IOobject::NO_WRITE,
+            false
+        )
+    );
 
-    if (mesh_.boundaryMesh().findPatchID(outletName_) < 0)
+    auto optional = [&](const word& key, const scalar def) -> scalar
     {
-        FatalErrorInFunction
-            << "patch '" << outletName_ << "' not found" << nl
-            << exit(FatalError);
+        if (dict.found(key))
+        {
+            return dict.get<scalar>(key);
+        }
+        return cdiProperties.getOrDefault<scalar>(key, def);
+    };
+
+    W_ = optional("W", W_);
+    thickness_ = optional("thickness", thickness_);
+    mtot_ = optional("mtot", mtot_);
+
+    {
+        const dictionary& salt =
+        (
+            dict.found("salt")
+          ? dict.subDict("salt")
+          : cdiProperties.subOrEmptyDict("salt")
+        );
+        Mw_ = salt.getOrDefault<scalar>("Mw", Mw_);
+        nu_ = salt.getOrDefault<scalar>("ionsPerUnit", nu_);
     }
+
+    IOdictionary electrolyteProperties
+    (
+        IOobject
+        (
+            "electrolyteProperties",
+            time_.constant(),
+            time_,
+            IOobject::MUST_READ,
+            IOobject::NO_WRITE,
+            false
+        )
+    );
+
+    elec_.reset(new electrolyte(electrolyteProperties));
+
+    cOutFluxI_.setSize(elec_->size(), 0.0);
 
     if (Pstream::master())
     {
@@ -101,6 +170,7 @@ void Foam::functionObjects::cdiDiagnostics::writeFileHeader(Ostream& os)
         os,
         "CDI diagnostics (per total electrode mass, both electrodes)"
     );
+
     writeCommented(os, "Time");
     writeTabbed(os, "c_out_flux/c0");
     writeTabbed(os, "c_out_area/c0");
@@ -110,6 +180,12 @@ void Foam::functionObjects::cdiDiagnostics::writeFileHeader(Ostream& os)
     writeTabbed(os, "Sigma[C/g]");
     writeTabbed(os, "I_ext[A]");
     writeTabbed(os, "balance[mg/g]");
+
+    forAll(elec_->names(), i)
+    {
+        writeTabbed(os, "c_out_flux." + elec_->names()[i] + "/c0");
+    }
+
     os << endl;
 
     writtenHeader_ = true;
@@ -118,91 +194,132 @@ void Foam::functionObjects::cdiDiagnostics::writeFileHeader(Ostream& os)
 
 void Foam::functionObjects::cdiDiagnostics::state
 (
-    scalarField& q,
     scalar& GammaVol,
     scalar& GammaInv,
-    scalar& Sigma
+    scalarField& Q
 ) const
 {
-    const volScalarField& c = lookupObject<volScalarField>("c");
-    const volScalarField& qField = lookupObject<volScalarField>("q");
-    const volScalarField& wField = lookupObject<volScalarField>("w");
-    const volScalarField& w0Field = lookupObject<volScalarField>("w0");
-    const volScalarField& eps = lookupObject<volScalarField>("eps");
-    const volScalarField& mic = lookupObject<volScalarField>("mic");
-    const scalarField& V = mesh_.V();
+    const electrolyte& elec = elec_();
+    const scalar F = constant::physicoChemical::F.value();
 
-    q.setSize(mesh_.nCells());
-    q = 0.0;
+    Q.setSize(electrodes_.size());
+    Q = 0.0;
 
-    scalar sumVol = 0, sumQ = 0, sumInv = 0;
+    scalar sumVol = 0, sumInv = 0;
 
-    for (const label i : electrodeCells_)
+    // Stored ions of the electrodes and their charge
+    forAll(electrodes_, k)
     {
-        const scalar area = V[i]/p_.thickness;
+        const fvMesh& mesh = region(electrodes_[k]);
+        const scalarField& Vc = mesh.V();
+        const scalarField& mic =
+            mesh.lookupObject<volScalarField>("mic").primitiveField();
 
-        q[i] = qField[i];
+        scalar charge = 0;
 
-        sumVol += 2*mic[i]*(wField[i] - w0Field[i])*area;
-        sumQ += 2*p_.F*mic[i]*q[i]*area;
+        forAll(Vc, celli)
+        {
+            const scalar area = Vc[celli]/thickness_;
+
+            for (label i = 0; i < elec.size(); ++i)
+            {
+                const scalar cm =
+                    mesh.lookupObject<volScalarField>("cm." + elec.names()[i])
+                       [celli];
+                const scalar cm0 =
+                    mesh.lookupObject<volScalarField>("cm0." + elec.names()[i])
+                       [celli];
+
+                sumVol += mic[celli]*(cm - cm0)*area;
+                charge += F*mic[celli]*elec.z(i)*cm*area;
+            }
+        }
+
+        reduce(charge, sumOp<scalar>());
+        Q[k] = W_*charge;
     }
 
-    forAll(c, i)
+    // Salt of the macropores and of the gap, in all regions
+    for (const word& name : time_.names<fvMesh>())
     {
-        sumInv += eps[i]*(c[i] - p_.c0)*V[i]/p_.thickness;
+        const fvMesh& mesh = region(name);
+        const scalarField& Vc = mesh.V();
+        const scalarField& eps =
+            mesh.lookupObject<volScalarField>("eps").primitiveField();
+
+        for (label i = 0; i < elec.size(); ++i)
+        {
+            const scalarField& ci =
+                mesh.lookupObject<volScalarField>(elec.cName(i))
+                   .primitiveField();
+
+            forAll(Vc, celli)
+            {
+                sumInv += eps[celli]*(ci[celli] - elec.c0(i))
+                         *Vc[celli]/thickness_;
+            }
+        }
     }
 
     reduce(sumVol, sumOp<scalar>());
-    reduce(sumQ, sumOp<scalar>());
     reduce(sumInv, sumOp<scalar>());
 
-    // [mol] -> [mg/g]; the model is the half cell: x2 for both half cells
-    const scalar toMgPerG = p_.W*p_.Mw/p_.mtot*1e3;
+    // [mol] -> [mg/g]
+    const scalar toMgPerG = W_*Mw_/(nu_*mtot_)*1e3;
 
-    GammaVol = toMgPerG*sumVol;            // "2 p_m" = the two electrodes
-    GammaInv = 2*toMgPerG*sumInv;
-    Sigma = mag(p_.W*sumQ)/(p_.mtot*1e3);  // C/g
+    GammaVol = toMgPerG*sumVol;
+    GammaInv = toMgPerG*sumInv;
 }
 
 
 bool Foam::functionObjects::cdiDiagnostics::initialise()
 {
     // Fields registered by cdiFoam
-    const wordList required({"c", "q", "w", "w0", "eps", "mic", "maskE"});
-
-    for (const word& name : required)
+    for (const word& name : electrodes_)
     {
-        if (!foundObject<volScalarField>(name))
+        if (!time_.foundObject<fvMesh>(name))
         {
             return false;       // retry on the first update
         }
-    }
 
-    const volScalarField& maskE = lookupObject<volScalarField>("maskE");
+        const fvMesh& mesh = region(name);
 
-    DynamicList<label> cells;
-    forAll(maskE, celli)
-    {
-        if (maskE[celli] > 0.5)
+        for (const word& species : elec_->names())
         {
-            cells.append(celli);
+            if
+            (
+                !mesh.foundObject<volScalarField>("cm." + species)
+             || !mesh.foundObject<volScalarField>("cm0." + species)
+            )
+            {
+                return false;
+            }
         }
     }
-    electrodeCells_ = cells;
 
-    state(qPrev_, GammaVol_, GammaInv_, Sigma_);
+    if
+    (
+        !time_.foundObject<fvMesh>(outletRegion_)
+     || !region(outletRegion_).foundObject<surfaceScalarField>("phi")
+    )
+    {
+        return false;
+    }
+
+    state(GammaVol_, GammaInv_, QPrev_);
 
     // The balance starts at zero (also after a restart)
     GammaOut_ = GammaVol_ + GammaInv_;
     I_ = 0;
-    lastIndex_ = mesh_.time().timeIndex();
+    lastIndex_ = time_.timeIndex();
+
     return true;
 }
 
 
 void Foam::functionObjects::cdiDiagnostics::update()
 {
-    if (lastIndex_ == mesh_.time().timeIndex())
+    if (lastIndex_ == time_.timeIndex())
     {
         return;
     }
@@ -212,52 +329,82 @@ void Foam::functionObjects::cdiDiagnostics::update()
         return;
     }
 
-    const volScalarField& c = lookupObject<volScalarField>("c");
-    const surfaceScalarField& phi = lookupObject<surfaceScalarField>("phi");
+    const electrolyte& elec = elec_();
+    const scalar dt = time_.deltaTValue();
 
-    const scalar dt = mesh_.time().deltaTValue();
+    scalarField Q;
+    state(GammaVol_, GammaInv_, Q);
 
-    scalarField q;
-    state(q, GammaVol_, GammaInv_, Sigma_);
-
-    // External current = -d/dt of the charge stored in the electrode
-    // (one half cell)
+    // Charge stored in an electrode (averaged over the electrodes) and its
+    // rate: the external current of a cell without Faradaic reactions
     {
-        const scalarField& V = mesh_.V();
-        const volScalarField& mic = lookupObject<volScalarField>("mic");
-        scalar dQ = 0;
-        for (const label i : electrodeCells_)
-        {
-            dQ += 2*p_.F*mic[i]*(q[i] - qPrev_[i])/dt*V[i]/p_.thickness;
-        }
-        reduce(dQ, sumOp<scalar>());
-        I_ = -p_.W*dQ;
-    }
-    qPrev_ = q;
+        scalar sumQ = 0, dQ = 0;
 
-    // outlet: flux-weighted and area-weighted concentration
-    const label patchi = mesh_.boundaryMesh().findPatchID(outletName_);
-    const scalarField phiO(phi.boundaryField()[patchi]);
-    const scalarField cO(c.boundaryField()[patchi]);
-    const scalarField magSf(mesh_.boundary()[patchi].magSf());
+        forAll(Q, k)
+        {
+            sumQ += mag(Q[k]);
+            dQ += mag(Q[k]) - mag(QPrev_[k]);
+        }
+
+        Sigma_ = 0.5*sumQ/(mtot_*1e3);    // C/g
+        I_ = 0.5*dQ/dt;
+    }
+
+    QPrev_ = Q;
+
+    // Outlet: flux-weighted and area-weighted concentrations
+    const fvMesh& mesh = region(outletRegion_);
+    const label patchi = mesh.boundaryMesh().findPatchID(outletPatch_);
+
+    if (patchi < 0)
+    {
+        FatalErrorInFunction
+            << "patch '" << outletPatch_ << "' not found in region "
+            << outletRegion_ << nl << exit(FatalError);
+    }
+
+    const scalarField phiO
+    (
+        mesh.lookupObject<surfaceScalarField>("phi").boundaryField()[patchi]
+    );
+    const scalarField magSf(mesh.boundary()[patchi].magSf());
 
     scalar fluxSum = sum(phiO);
-    scalar fluxC = sum(phiO*cO);
     scalar areaSum = sum(magSf);
-    scalar areaC = sum(magSf*cO);
     reduce(fluxSum, sumOp<scalar>());
-    reduce(fluxC, sumOp<scalar>());
     reduce(areaSum, sumOp<scalar>());
-    reduce(areaC, sumOp<scalar>());
 
-    cOutFlux_ = fluxC/max(mag(fluxSum), SMALL);
-    cOutArea_ = areaC/max(areaSum, SMALL);
+    scalar cOutFluxSum = 0, cOutAreaSum = 0, c0Sum = 0, removed = 0;
 
-    // salt removed from the stream; Q_total = 2 Q_half
-    const scalar Qhalf = p_.W/p_.thickness*fluxSum;
-    GammaOut_ += 2*Qhalf*(p_.c0 - cOutFlux_)*dt*p_.Mw/p_.mtot*1e3;
+    for (label i = 0; i < elec.size(); ++i)
+    {
+        const scalarField cO
+        (
+            mesh.lookupObject<volScalarField>(elec.cName(i))
+               .boundaryField()[patchi]
+        );
 
-    lastIndex_ = mesh_.time().timeIndex();
+        scalar fluxC = sum(phiO*cO);
+        scalar areaC = sum(magSf*cO);
+        reduce(fluxC, sumOp<scalar>());
+        reduce(areaC, sumOp<scalar>());
+
+        cOutFluxI_[i] = fluxC/max(mag(fluxSum), SMALL);
+
+        cOutFluxSum += cOutFluxI_[i];
+        cOutAreaSum += areaC/max(areaSum, SMALL);
+        c0Sum += elec.c0(i);
+        removed += elec.c0(i) - cOutFluxI_[i];
+    }
+
+    cOutFlux_ = cOutFluxSum/max(c0Sum, SMALL);
+    cOutArea_ = cOutAreaSum/max(c0Sum, SMALL);
+
+    // Salt removed from the stream; Q = flow rate of the cell
+    const scalar Qflow = W_/thickness_*fluxSum;
+    GammaOut_ += Qflow*removed/nu_*dt*Mw_/mtot_*1e3;
+
+    lastIndex_ = time_.timeIndex();
 }
 
 
@@ -281,19 +428,27 @@ bool Foam::functionObjects::cdiDiagnostics::write()
     if (Pstream::master())
     {
         writeCurrentTime(file());
+
         file()
-            << tab << cOutFlux_/p_.c0
-            << tab << cOutArea_/p_.c0
+            << tab << cOutFlux_
+            << tab << cOutArea_
             << tab << GammaVol_
             << tab << GammaOut_
             << tab << GammaInv_
             << tab << Sigma_
             << tab << I_
-            << tab << balance
-            << endl;
+            << tab << balance;
+
+        forAll(cOutFluxI_, i)
+        {
+            file() << tab << cOutFluxI_[i]/max(elec_->c0(i), SMALL);
+        }
+
+        file() << endl;
     }
 
     return true;
 }
+
 
 // ************************************************************************* //
