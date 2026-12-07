@@ -29,6 +29,16 @@ doubleLayerModel    improvedModifiedDonnan;
 // microporosity pm = 0.3 of constant/transportProperties. The equilibrium
 // charge and adsorption (Fig. 6) fix these three numbers for a given pm:
 // change pm and they must be fitted again.
+// First run (1 V, these values): Sigma(t* = 14) = 21.8 C/g, Gamma = 15.6 mg/g, the
+// lowest effluent concentration 0.19 c0 (experiment 0.37 c0, Hemmatifar's mD
+// model 0.31) and a desorption peak of 3.5 c0 (2.1, 1.9). These equilibrium
+// parameters give Sigma(V) of Fig. 6 but too much adsorption: Gamma(0.4, 0.6,
+// 0.8, 1 V) = 3.5, 6.6, 10.5, 15.9 mg/g against 2.9, 5.6, 10.3, 13.7 for the
+// dots. ./fitEquilibrium.py fits E, Cm0, alpha to the dots (or to your data)
+// for a given pm, e.g. (preliminary, digitised dots, rms 4-5 %):
+//   pm 0.55:  Cm0 7.32e7,  E 9.6,  alpha 528
+//   pm 0.3:   Cm0 1.42e8,  E 40.4, alpha 269
+// A larger pm raises the lowest effluent concentration (Fig. 5A of the paper).
 improvedModifiedDonnanCoeffs
 {
     // Micropore volumetric capacitance at zero charge [F/m^3]

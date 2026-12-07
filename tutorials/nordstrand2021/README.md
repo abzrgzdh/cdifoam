@@ -105,6 +105,32 @@ compare a run with `initializeVelocity` first. The porosity of the zones for the
 `constant/transportProperties`: `porosity`, `Deff`) is independent of the permeability: a porous spacer needs its
 porosity and diffusivity there.
 
+## First run with Table 1 (1 V, `FLOW=initializeVelocity`)
+
+Charge to t* = 14.4 (7010 s) and discharge to t* = 28, `pm` = 0.3:
+
+| | experiment (Hemmatifar Fig. 4a) | Hemmatifar mD (Fig. 4b) | imD/SmD, Table 1 |
+|---|---|---|---|
+| lowest effluent c/c0 | 0.37 (t* 0.55) | 0.31 (t* 0.85) | 0.19 (t* 0.60) |
+| desorption peak c/c0 | 2.11 (t* 15.0) | 1.95 (t* 15.2) | 3.50 (t* 15.2) |
+| salt removed, integral of (c/c0 - 1) dt* | 3.59 | 3.10 | 4.30 |
+| salt released | 2.85 + a tail still at 1.04 | 3.16 | 4.33 |
+
+`Sigma(14.4)` = 21.8 C/g and `Gamma` = 15.6 mg/g are those of the closure at equilibrium (22.2, 15.9), the salt balance is
+1e-8 mg/g or better in the discharge, and the fields at the switch to the discharge are continuous. The offset is therefore
+not numerical: the equilibrium parameters of Table 1 give `Sigma(V)` of Fig. 6 but too much adsorption, `Gamma` at 0.4, 0.6, 0.8,
+1 V = 3.5, 6.6, 10.5, 15.9 mg/g against 2.9, 5.6, 10.3, 13.7 for the dots of that figure (charge efficiency
+0.93 against 0.80 at 1 V), and more stored salt gives a lower minimum and a higher, narrower peak. The paper
+also needs `pm` near 0.5 to match the lowest effluent concentration (its Fig. 5A: the model at `pm` 0.3 is below the experiment).
+`./fitEquilibrium.py --pm 0.55` fits `E`, `Cm0` and `alpha` to equilibrium data (default: the digitised dots of Fig. 6,
+`reference/nordstrand2021_fig6_dots.csv`; `--data` for your own) and prints the entries for the dictionaries; the
+results for the dots are preliminary (the charge efficiency of the dots is not monotone, the 1 V point is probably not at
+equilibrium) and are listed in `constant/edlProperties`.
+
+The current of the late charge showed a period-2 oscillation (7 % at t* = 14, outer iterations 3, 4, 3, 4 ...) from
+`outerTol` 1e-4 measured against `V_T`; `outerScaling stepChange` in `system/fvSolution` is the remedy
+(`doc/formulation.md`, convergence of the outer iterations).
+
 ## Checking the results
 
 ```

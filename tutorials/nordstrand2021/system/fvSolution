@@ -40,6 +40,15 @@ CDI
 {
     nOuter      50;      // max outer iterations per time step
     outerTol    1e-4;    // max change of c/c0 and V/VT between two outer iterations
+    // ... measured against the change of c, V and phiE during the time step
+    // (but not more than c0, VT and not less than stepFloor times them), not
+    // against c0 and VT alone: the current is the increment of the charge over
+    // the step, and with the absolute scale its error grows as the current
+    // decays (a period-2 oscillation of 7 % at the end of the charge, with
+    // outer iterations 3, 4, 3, 4 ... stopping just below outerTol). Costs
+    // about 2 more outer iterations per step late in the charge and discharge.
+    outerScaling  stepChange;
+    stepFloor     1e-2;
 
     // Anderson acceleration of the outer iteration: number of previous outer
     // iterations used to extrapolate V and c (0 = off). The plain iteration
