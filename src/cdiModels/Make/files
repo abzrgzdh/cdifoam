@@ -1,5 +1,9 @@
 electrolyte/electrolyte.C
 
+regionCoefficients/regionCoefficients.C
+
+cdiCoupled/cdiCoupledFvPatchScalarField.C
+
 transportCoefficients/transportCoefficients.C
 
 edlModel/edlModel.C
