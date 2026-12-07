@@ -30,19 +30,22 @@ Group
     grpCDIUtilities
 
 Description
-    Initialization utility for velocity in a flow-between CDI cell. It computes
-    the parabolic velocity profile of a fully developed Poiseuille flow between
-    two parallel flat plates, for the half channel between the symmetry plane
-    (y = 0) and the wall (y = H/2):
+    Initialization utility for velocity in a flow-between CDI cell: the
+    background flow of cdiFoam (a solver for porous incompressible flow can
+    replace it). It computes the parabolic velocity profile of a fully
+    developed Poiseuille flow between two parallel flat plates, in the region
+    of the gap (-region gap), whose centre plane is at y = yCentre (default
+    0) and whose height is H:
 
     \f[
         u(y) = \frac{3}{2} U_{avg}
-               \left( 1 - \left(\frac{2y}{H}\right)^2 \right)
+               \left( 1 - \left(\frac{2(y - y_c)}{H}\right)^2 \right)
     \f]
 
-    where H is the full channel height and U_avg the mean velocity. The
-    maximum velocity (y = 0) is therefore 1.5 U_avg. The face flux phi is
-    written as well.
+    where U_avg is the mean velocity. The maximum velocity (y = y_c) is
+    therefore 1.5 U_avg. The face flux phi, which is what cdiFoam reads, is
+    written as well. The electrodes of a flow-between cell have no flow: they
+    need no phi (cdiFoam takes zero).
 
 \*---------------------------------------------------------------------------*/
 
@@ -61,8 +64,8 @@ int main(int argc, char *argv[])
 {
     argList::addNote
     (
-        "Initialise U internalField with a parabolic (plane Poiseuille) "
-        "profile between a symmetry plane at y = 0 and a wall at y = H/2."
+        "Initialise U internalField and phi of the gap region with a "
+        "parabolic (plane Poiseuille) profile between two walls."
     );
 
     argList::addOption
@@ -74,10 +77,9 @@ int main(int argc, char *argv[])
 
     argList::addOption
     (
-        "gapZone",
-        "word",
-        "cellZone of the fluid gap (default 'gap'; geometric test y <= H/2 "
-        "if the zone does not exist)"
+        "yCentre",
+        "scalar",
+        "y of the centre plane of the gap [m] (default 0)"
     );
 
     argList::addOption
@@ -89,10 +91,11 @@ int main(int argc, char *argv[])
 
     timeSelector::addOptions_singleTime();
 
+    #include "addRegionOption.H"
     #include "addCheckCaseOptions.H"
     #include "setRootCaseLists.H"
     #include "createTime.H"
-    #include "createMesh.H"
+    #include "createNamedMesh.H"
 
     timeSelector::setTimeIfPresent(runTime, args);
     Info<< "Time: " << runTime.timeName() << nl;
@@ -103,7 +106,7 @@ int main(int argc, char *argv[])
     const scalar Uavg =
         args.getOrDefault<scalar>("Uavg", 4.38e-4);
 
-    const word gapZoneName = args.getOrDefault<word>("gapZone", "gap");
+    const scalar yCentre = args.getOrDefault<scalar>("yCentre", 0);
 
     if (H <= 0 || Uavg < 0)
     {
@@ -136,48 +139,14 @@ int main(int argc, char *argv[])
 
     Ui = Zero;
 
-    // Fluid gap: cellZone if present, otherwise the geometric test
-    const label gapZoneID = mesh.cellZones().findZoneID(gapZoneName);
-
-    boolList inGap(mesh.nCells(), false);
-
-    if (gapZoneID >= 0)
-    {
-        Info<< "Using cellZone '" << gapZoneName << "' for the gap" << nl;
-        for (const label celli : mesh.cellZones()[gapZoneID])
-        {
-            inGap[celli] = true;
-        }
-    }
-    else
-    {
-        WarningInFunction
-            << "cellZone '" << gapZoneName << "' not found: using y <= H/2"
-            << endl;
-        forAll(C, celli)
-        {
-            inGap[celli] = (C[celli].y() >= 0 && C[celli].y() <= H/2);
-        }
-    }
-
+    // The whole region is the fluid gap
     forAll(C, celli)
     {
-        const scalar y = C[celli].y();
+        const scalar eta = 2.0*(C[celli].y() - yCentre)/H;
 
-        // Fluid gap:
-        // Symmetry plane at y = 0
-        // Electrode wall at y = H/2
-
-        if (inGap[celli])
+        if (mag(eta) <= 1.0 + SMALL)
         {
-            const scalar eta = 2.0*y/H;
-
-            Ui[celli] = vector
-            (
-                1.5*Uavg*(1.0 - sqr(eta)),
-                0,
-                0
-            );
+            Ui[celli] = vector(1.5*Uavg*(1.0 - sqr(eta)), 0, 0);
         }
     }
 
