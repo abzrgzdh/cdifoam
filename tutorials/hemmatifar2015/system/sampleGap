@@ -1,0 +1,54 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      sampleGap;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Profile across the gap at x = L/2 (electrode x = 12.5 ... 112.5 mm).
+// Compare with Hemmatifar SI Figs. S2, S4, S6 (./plotProfiles.py).
+// Output: postProcessing/sampleGap/<time>/midLine_*.xy
+// columns: y [m], then the fields in the order of 'fields' below.
+
+sampleGap
+{
+    type            sets;
+    libs            (sampling);
+    region          gap;
+
+    // sampled every 30 s of simulated time (independent of the field write interval)
+    writeControl    runTime;
+    writeInterval   30;
+
+    // cellPoint: linear inside the cells (cell = piecewise constant "staircase" profiles)
+    interpolationScheme cellPoint;
+    setFormat       raw;
+    fields          (c.K c.Cl V);
+
+    sets
+    (
+        midLine
+        {
+            type    uniform;
+            axis    y;
+            // x = 62.5 mm is exactly a face between processors of a 4-way x
+            // decomposition (points on processor faces are lost); the 10 um
+            // offset avoids that.
+            start   (0.06251 -0.399e-3     0);
+            end     (0.06251 0.399e-3     0);
+            nPoints 32;
+        }
+    );
+}
+
+// ************************************************************************* //

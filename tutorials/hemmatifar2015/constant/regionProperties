@@ -1,0 +1,29 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      regionProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Regions of the cell (meshes made by splitMeshRegions -cellZones, Allrun.pre):
+//   liquid     free liquid (gap, porous spacer): no micropores
+//   electrode  porous electrodes with micropores and a double-layer model
+// Directories: constant/<region>/ (porousProperties, edlProperties),
+//              0/<region>/, system/<region>/
+regions
+(
+    liquid      (gap)
+    electrode   (anode cathode)
+);
+
+// ************************************************************************* //

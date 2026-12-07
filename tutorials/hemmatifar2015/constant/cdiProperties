@@ -1,0 +1,36 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      cdiProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Case options of cdiFoam and of its function objects
+
+W               0.02;       // electrode width [m] (into the page)
+thickness       2e-4;       // z-extent of the 2D meshes [m] (blockMeshDict: +-0.1 mm)
+mtot            1.42e-3;    // dry mass of both electrodes [kg]
+
+// Salt unit of the diagnostics (Gamma in mg/g): molar mass [kg/mol] and
+// number of ions
+salt
+{
+    Mw              74.55e-3;   // KCl
+    ionsPerUnit     2;
+}
+
+// Start-up: V = phiS - (potential drop of the stored double-layer state) in
+// the electrodes. Keep 'true' for charge and discharge.
+resetV          true;
+
+// ************************************************************************* //

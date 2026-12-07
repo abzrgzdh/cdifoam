@@ -3,8 +3,8 @@
 Hemmatifar et al. (2015): Fig. S2 (macropore/gap concentration), S4 (micropore counterion
 concentration) and S6 (macropore potential), with the times of the paper.
 
-The profiles are sampled during the run by the function object sampleMidline
-(postProcessing/sampleMidline/<time>/<set>_<fields>.xy).
+The profiles are sampled during the run by the function objects sampleGap, sampleAnode, sampleCathode
+(postProcessing/sample{Gap,Anode,Cathode}/<time>/<set>_<fields>.xy).
 
     ./plotProfiles.py                       # figure + checks
     ./plotProfiles.py --save profiles.png --no-show
@@ -36,24 +36,50 @@ DISCH_EARLY = [14.1, 14.2, 14.4, 14.6]
 DISCH_LATE = [16, 17, 19]
 
 
-def read_profiles(directory, fallback_columns):
-    """{time [s]: {'y':..., 'c':..., ...}}"""
+def read_xy(directory):
+    """{'y':..., '<field>':...} of the first *.xy file of a time directory, or None."""
+    files = sorted(Path(directory).glob("*.xy"))
+    if not files:
+        return None
+    data = np.loadtxt(files[0], ndmin=2)
+    names = files[0].stem.split("_")[1:]            # <set>_<field1>_<field2>...
+    if len(names) != data.shape[1] - 1:
+        return None
+    data = data[np.argsort(data[:, 0], kind="stable")]
+    return {"y": data[:, 0], **{n: data[:, i + 1] for i, n in enumerate(names)}}
+
+
+def read_profiles(post, fallback_columns=None):
+    """{time [s]: {'y','c','cmCounter','V','VD'}} of the half cell of the positive electrode.
+
+    The cell is sampled region by region (postProcessing/sampleGap and sampleAnode); the profile
+    of the half cell of the paper is the upper half of the gap (y >= 0) and the positive electrode:
+    c = (c.K + c.Cl)/2 is the salt concentration and cmCounter = cm.Cl the micropore
+    concentration of the counter-ion of the positive electrode (anions).
+    """
+    post = Path(post)
     out = {}
-    for tdir in Path(directory).iterdir():
+    anode_dir = post / "sampleAnode"
+    if not anode_dir.is_dir():
+        return out
+    for tdir in anode_dir.iterdir():
         try:
             t = float(tdir.name)
         except ValueError:
             continue
-        files = sorted(tdir.glob("*.xy"))
-        if not files:
+        a = read_xy(tdir)
+        g = read_xy(post / "sampleGap" / tdir.name)
+        if a is None or g is None:
             continue
-        data = np.loadtxt(files[0], ndmin=2)
-        names = files[0].stem.split("_")[1:]            # <set>_<field1>_<field2>...
-        if len(names) != data.shape[1] - 1:
-            names = fallback_columns
-        order = np.argsort(data[:, 0], kind="stable")
-        data = data[order]
-        out[t] = {"y": data[:, 0], **{n: data[:, i + 1] for i, n in enumerate(names)}}
+        up = g["y"] >= 0
+        zeros = np.zeros(up.sum())
+        out[t] = {
+            "y": np.concatenate([g["y"][up], a["y"]]),
+            "c": np.concatenate([0.5 * (g["c.K"] + g["c.Cl"])[up], 0.5 * (a["c.K"] + a["c.Cl"])]),
+            "V": np.concatenate([g["V"][up], a["V"]]),
+            "VD": np.concatenate([zeros, a["VD"]]),
+            "cmCounter": np.concatenate([zeros, a["cm.Cl"]]),
+        }
     return out
 
 
@@ -69,8 +95,8 @@ def switch_time(case, tau):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--case", default=".")
-    ap.add_argument("--dir", default=None, help="default: <case>/postProcessing/sampleMidline")
-    ap.add_argument("--columns", default="c,cmCounter,V,VD", help="fallback column names if not in the file name")
+    ap.add_argument("--dir", default=None, help="default: <case>/postProcessing (sampleGap, sampleAnode)")
+    ap.add_argument("--columns", default="c,cmCounter,V,VD", help="(unused)")
     ap.add_argument("--t-switch", type=float, default=None, help="time of the short circuit [s]")
     ap.add_argument("--Ls", type=float, default=0.8e-3, help="gap height [m]")
     ap.add_argument("--keep-sign", action="store_true", help="plot phi with cdiFoam's sign (positive electrode)")
@@ -79,9 +105,9 @@ def main():
     args = ap.parse_args()
 
     case = Path(args.case)
-    d = Path(args.dir) if args.dir else case / "postProcessing/sampleMidline"
+    d = Path(args.dir) if args.dir else case / "postProcessing"
     if not d.exists():
-        sys.exit(f"{d} not found - the function object sampleMidline writes it during the run")
+        sys.exit(f"{d} not found - the function objects sampleGap/sampleAnode write it during the run")
 
     class A:
         VE = None

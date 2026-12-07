@@ -1,0 +1,33 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant/cathode";
+    object      edlProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Electric double layer of the porous electrode (src/cdiModels/edlModel)
+
+doubleLayerModel    modifiedDonnan;
+
+// Hemmatifar et al. (2015): modified Donnan with a Stern layer
+modifiedDonnanCoeffs
+{
+    // Stern-layer (micropore) volumetric capacitance [F/m^3]
+    Cm      150e6;
+
+    // Non-electrostatic adsorption energy of the ions in the micropores [kT]
+    // (one value for all species, or muAtt { K 1.5; Cl 1.5; })
+    muAtt   1.5;
+}
+
+// ************************************************************************* //

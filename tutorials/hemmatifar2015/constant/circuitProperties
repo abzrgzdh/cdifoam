@@ -1,9 +1,9 @@
-/*---------------------------------------------------------------------------*\
+/*--------------------------------*- C++ -*----------------------------------*\
   =========                 |
-  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \    /   O peration     | Website:  https://openfoam.org
-    \  /    A nd           | Version:  8
-     \/     M anipulation  |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
 \*---------------------------------------------------------------------------*/
 FoamFile
 {
@@ -15,16 +15,20 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// External circuit that fixes the electrode potential
+// External circuit that fixes the potentials of the electrodes
 // (src/cdiModels/externalCircuit)
 
-// voltageSource
 externalCircuit     voltageSource;
 
-// V_cell = Vext - Rc I  (Hemmatifar et al. 2015, Eq. 16); the half cell of
-// the model has the electrode potential phiE = V_cell/2.
+// V_cell = phi_+ - phi_- = Vext - Rc I  (Hemmatifar et al. 2015, Eq. 16);
+// the cell is isolated: I_+ + I_- = 0, so phi_+ = -phi_- = V_cell/2 for this
+// symmetric cell.
 voltageSourceCoeffs
 {
+    // Electrode regions of the terminals
+    positive    anode;      // adsorbs the anions
+    negative    cathode;
+
     // External (cell) voltage [V]. Allrun sets it for each stage (0: short
     // circuit of the discharge).
     Vext    1.0;

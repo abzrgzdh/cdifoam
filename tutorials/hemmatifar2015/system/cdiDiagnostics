@@ -1,18 +1,32 @@
 /*--------------------------------*- C++ -*----------------------------------*\
-  cdiDiagnostics function object (src/functionObjects/cdiFunctionObjects).
-  Output: postProcessing/cdiDiagnostics/<startTime>/cdiDiagnostics.dat
-  Parameters (Pmi, Pma, VT, Mu, c0, W, thickness, mtot, Mw) are read from
-  constant/transportProperties and constant/electrochemicalProperties; any of
-  them can be overridden here.
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
 \*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      cdiDiagnostics;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// cdiDiagnostics function object (src/functionObjects/cdiFunctionObjects).
+// Output: postProcessing/cdiDiagnostics/<startTime>/cdiDiagnostics.dat
+// W, thickness, mtot and the salt unit are read from constant/cdiProperties;
+// any of them can be overridden here.
 
 cdiDiagnostics
 {
     type            cdiDiagnostics;
     libs            (cdiFunctionObjects);
-
+    electrodeRegions (anode cathode);
+    outletRegion    gap;
     outletPatch     outlet;
-
     writeControl    timeStep;
     writeInterval   1;
 }

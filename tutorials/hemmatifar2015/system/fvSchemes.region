@@ -1,8 +1,8 @@
-/*---------------------------------------------------------------------------*\
+/*--------------------------------*- C++ -*----------------------------------*\
   =========                 |
   \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | Website:  https://openfoam.org
-    \\  /    A nd           | Version:  8
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
      \\/     M anipulation  |
 \*---------------------------------------------------------------------------*/
 FoamFile
@@ -14,6 +14,8 @@ FoamFile
     object      fvSchemes;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Copied to system/<region>/fvSchemes by Allrun.pre
 
 ddtSchemes
 {
@@ -28,19 +30,22 @@ gradSchemes
 divSchemes
 {
     default         none;
-    div(phi,c)      Gauss linearUpwind grad(c);
+
+    // Flux of the flow plus migration flux of the species i: phiTot.<i>
+    "div\(phiTot\..*,c\..*\)"  Gauss linearUpwind grad(c);
 }
 
 laplacianSchemes
 {
     default         none;
-    // Harmonic face interpolation of the (discontinuous) diffusivity/conductivity
-    // keeps the gap/electrode interface flux conservative
-    laplacian(Deff,c)   Gauss harmonic corrected;
-    laplacian(sigma,V)  Gauss harmonic corrected;
 
-    // Sensitivity dV/dphiE of the external circuit; only solved for Rc > 0
-    laplacian(sigma,s)  Gauss harmonic corrected;
+    // Deff,i is uniform in a region; the interface fluxes are those of the
+    // cdiCoupled boundary conditions
+    "laplacian\(Deff,c\..*\)"    Gauss linear corrected;
+
+    // Harmonic face interpolation of the conductivity kappa = sum z^2 Deff c
+    // (V and its sensitivities to the potentials of the terminals)
+    "laplacian\(kappa,.*\)"       Gauss harmonic corrected;
 }
 
 interpolationSchemes

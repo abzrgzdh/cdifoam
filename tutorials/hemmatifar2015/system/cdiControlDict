@@ -1,8 +1,8 @@
-/*---------------------------------------------------------------------------*\
+/*--------------------------------*- C++ -*----------------------------------*\
   =========                 |
   \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | Website:  https://openfoam.org
-    \\  /    A nd           | Version:  8
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
      \\/     M anipulation  |
 \*---------------------------------------------------------------------------*/
 FoamFile
@@ -11,31 +11,12 @@ FoamFile
     format      ascii;
     class       dictionary;
     location    "system";
-    object      fvSolution;
+    object      cdiControlDict;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-solvers
-{
-    c
-    {
-        solver          PBiCGStab;
-        preconditioner  DILU;
-        tolerance       1e-10;
-        relTol          0;
-    }
-
-    V
-    {
-        solver          PCG;
-        preconditioner  DIC;
-        tolerance       1e-12;
-        relTol          0;
-    }
-}
-
-// Outer (Picard/Newton-like) iterations inside every time step.
-// No under-relaxation, no residualControl, no SIMPLE dictionary.
+// Outer (Picard/Newton-like) iterations inside every time step, over all
+// regions. No under-relaxation, no residualControl.
 CDI
 {
     nOuter      50;      // max outer iterations per time step

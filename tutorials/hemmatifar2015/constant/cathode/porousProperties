@@ -1,0 +1,23 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant/cathode";
+    object      porousProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Hemmatifar et al. (2015), Table 1
+porosity        0.4;        // p_M, macropores
+diffusionRatio  0.5;        // D_e/D (Deff,i = p_M D_e/D D_i)
+microporosity   0.3;        // p_m
+
+// ************************************************************************* //

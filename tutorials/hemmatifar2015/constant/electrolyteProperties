@@ -1,0 +1,41 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      electrolyteProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Electrolyte (src/cdiModels/electrolyte): any number of ionic species.
+// Hemmatifar et al. (2015): 20 mM KCl, D = 1.9e-9 m2/s for both ions
+// (Table 1; the experiments used KCl, whose ions have equal mobilities)
+
+// Thermal voltage kT/e [V]
+VT              25.85e-3;
+
+species
+{
+    K
+    {
+        z       1;          // valence
+        D       1.9e-9;     // free-solution diffusion coefficient [m2/s]
+        c0      20;         // reference (inlet, initial) concentration [mol/m3]
+    }
+    Cl
+    {
+        z       -1;
+        D       1.9e-9;
+        c0      20;
+    }
+}
+
+// ************************************************************************* //

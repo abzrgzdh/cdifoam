@@ -8,8 +8,10 @@
 
 // Vars for creating mesh in blockMeshDict
 he 0.68;                        // height of electrode (mm)
-hs  0.4;                        // height of spacer (mm)
-ht #calc "$hs + $he";           // total height (mm)
+hs  0.4;                        // half height of the gap (mm)
+ht #calc "$hs + $he";           // |y| of the outer face of an electrode (mm); the gap is -hs ... hs
+mhs #calc "-$hs";
+mht #calc "-$ht";
 U_avg 4.38e-4;                   // Average velocity in x direction
 length_inlet_outlet 12.5; //(mm)
 length_middle 100; //(mm)
@@ -21,7 +23,7 @@ no_x_inlet_outlet 450; // <<<<<<<<---------------- CHANGE THIS
 
 no_x_middle #calc "std::round($no_x_inlet_outlet * $length_middle / $length_inlet_outlet)";
 y_refine 1;                     // refinement of the cells in y only (1 = square cells); try 2 for a mesh check
-no_y_spacer #calc "std::round($y_refine * $no_x_inlet_outlet * $hs / $length_inlet_outlet)";
+no_y_spacer #calc "2*std::round($y_refine * $no_x_inlet_outlet * $hs / $length_inlet_outlet)";   // the whole gap (2 hs)
 no_y_elec #calc "std::round($y_refine * $no_x_inlet_outlet * $he / $length_inlet_outlet)";
 no_z 1;
 

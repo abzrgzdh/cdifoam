@@ -1,8 +1,8 @@
-/*---------------------------------------------------------------------------*\
+/*--------------------------------*- C++ -*----------------------------------*\
   =========                 |
   \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | Website:  https://openfoam.org
-    \\  /    A nd           | Version:  8
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
      \\/     M anipulation  |
 \*---------------------------------------------------------------------------*/
 FoamFile
@@ -10,43 +10,34 @@ FoamFile
     version     2.0;
     format      ascii;
     class       volScalarField;
-    location    "0";
-    object      VD;
+    location    "0/cathode";
+    object      c.Cl;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Donnan potential drop of the micropores [V]. Only meaningful in the
-// electrode; the solver keeps it at 0 in the gap.
-dimensions      [1 2 -3 0 0 -1 0];
+// Concentration of Cl- [mol/m^3] in the macropores.
+dimensions      [0 -3 0 0 1 0 0];
 
-internalField   uniform 0;
+internalField   uniform 20;
 
 boundaryField
 {
-    inlet
-    {
-        type            zeroGradient;
-    }
-
-    outlet
-    {
-        type            zeroGradient;
-    }
-
     wall
     {
         type            zeroGradient;
     }
 
-    midPlane
+    "(gap|anode|cathode)_to_(gap|anode|cathode)"
     {
-        type            zeroGradient;
+        type            cdiCoupled;
+        value           $internalField;
     }
 
     frontAndBack
     {
         type            empty;
     }
+
 }
 
 // ************************************************************************* //

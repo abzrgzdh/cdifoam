@@ -22,6 +22,7 @@ func1
 {
     libs            ( "libutilityFunctionObjects.so" );
     type            coded;
+    region          gap;       // any region: the solver has no region0
     name            printFracRun;
     writeControl    timeStep;
     writeInterval   1;

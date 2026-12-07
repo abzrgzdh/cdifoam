@@ -54,21 +54,26 @@ def read_entry(path, key, default=None):
 
 def case_parameters(case, args):
     cp = Path(case) / "constant/circuitProperties"
-    edl = Path(case) / "constant/edlProperties"
-    tp = Path(case) / "constant/transportProperties"
+    # the positive electrode region (any electrode: the model is symmetric)
+    edl = Path(case) / "constant/anode/edlProperties"
+    por = Path(case) / "constant/anode/porousProperties"
+    ep = Path(case) / "constant/electrolyteProperties"   # first species
+    cdp = Path(case) / "constant/cdiProperties"
+    D = read_entry(ep, "D", 1.9e-9)
     p = dict(
         # electrode potential = half of the external (cell) voltage
         VE=0.5 * read_entry(cp, "Vext", 1.0),
-        VT=read_entry(tp, "VT", 25.85e-3),
+        VT=read_entry(ep, "VT", 25.85e-3),
         Cm=read_entry(edl, "Cm", 150e6),
         mu=read_entry(edl, "muAtt", 1.5),
-        De=read_entry(tp, "De", 0.95e-9),
-        pm=read_entry(tp, "pm", 0.3),
-        pM=read_entry(tp, "pM", 0.4),
-        c0=read_entry(tp, "c0", 20.0),
-        W=read_entry(tp, "W", 0.02),
-        mtot=read_entry(tp, "mtot", 1.42e-3),
-        Mw=read_entry(tp, "Mw", 74.55e-3),
+        # effective diffusivity of the electrode: D_e = (D_e/D) D
+        De=read_entry(por, "diffusionRatio", 0.5) * D,
+        pm=read_entry(por, "microporosity", 0.3),
+        pM=read_entry(por, "porosity", 0.4),
+        c0=read_entry(ep, "c0", 20.0),
+        W=read_entry(cdp, "W", 0.02),
+        mtot=read_entry(cdp, "mtot", 1.42e-3),
+        Mw=read_entry(cdp, "Mw", 74.55e-3),
         Rc=read_entry(cp, "Rc", 0.0),
         Le=0.68e-3,
         L=0.1,
@@ -136,9 +141,15 @@ def load(path):
     if not blocks:
         sys.exit(f"no data found in {path}")
     data = np.vstack(blocks)
-    names = NAMES9 if data.shape[1] == 9 else NAMES12 if data.shape[1] == 12 else None
-    if names is None:
-        sys.exit(f"{path}: expected 9 or 12 columns, found {data.shape[1]}")
+    # cdiDiagnostics: 9 columns, then c_out of each species; first solver
+    # version: 12 columns
+    if data.shape[1] == 12:
+        names = NAMES12
+    elif data.shape[1] >= 9:
+        data = data[:, :9]
+        names = NAMES9
+    else:
+        sys.exit(f"{path}: expected 9 or more columns, found {data.shape[1]}")
 
     # Every file after the first is a separate process run against the same
     # postProcessing/cdiDiagnostics tree: either a new stage (VE changes,

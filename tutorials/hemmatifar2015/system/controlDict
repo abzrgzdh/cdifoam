@@ -55,12 +55,11 @@ functions
     // Gamma(t), Sigma(t), current, flux-weighted outlet concentration, salt balance
     #include        "cdiDiagnostics"
 
-    // Micropore counterion concentration (SI Fig. S4), kept in the registry for sampling
-    #include        "cdiFields"
-
     // Profiles across the cell at x = L/2 every 30 s of simulated time (also in
-    // parallel); must come after cdiFields (it samples cmCounter). Used by plotProfiles.py
-    #includeFunc    sampleMidline
+    // parallel), one set per region. Used by plotProfiles.py
+    #includeFunc    sampleGap
+    #includeFunc    sampleAnode
+    #includeFunc    sampleCathode
 }
 
 // ************************************************************************* //
