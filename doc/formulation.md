@@ -1,204 +1,209 @@
 # Formulation of cdiFoam and its interfaces
 
-cdiFoam solves **one** pair of transport equations, in all zones of the mesh. What
-differs between models and cases is behind two run-time selectable interfaces:
+cdiFoam solves the transport of **any number of ionic species** in **any number of coupled
+regions** (free liquid, porous electrodes; membranes are planned). What differs between
+cases and models is behind run-time selectable interfaces or in dictionaries; the solver
+itself does not know the species, their valences, the double layer or the circuit:
 
 | what varies | where | interface |
 |-------------|-------|-----------|
-| porosities, diffusivity of the zones (gap, electrode, porous spacer, ...) | `constant/transportProperties` (`zones`) | `transportCoefficients` (fields `eps`, `mic`, `Deff`, `maskE`) |
-| how the micropores / double layers store charge and salt | `constant/edlProperties` | `edlModel` |
-| how the electrode potential is set | `constant/circuitProperties` | `externalCircuit` |
-| the flow | `U`, `phi` (read) | none: a background field |
+| species, valences `z_i`, diffusivities `D_i`, reference concentrations | `constant/electrolyteProperties` | `electrolyte` |
+| regions and their kind (`liquid`, `electrode`) | `constant/regionProperties`, meshes `constant/<region>/polyMesh` | `cdiRegion` (solver) |
+| porosity, `D_e/D`, microporosity of a region | `constant/<region>/porousProperties` | `regionCoefficients` (fields `eps`, `mic`, `Df`) |
+| how the micropores / double layers store ions and charge | `constant/<region>/edlProperties` | `edlModel` |
+| how the potentials of the electrodes are set | `constant/circuitProperties` | `externalCircuit` |
+| the coupling of two regions at their interface | `0/<region>/<field>`, patches `<region>_to_<region>` | boundary condition `cdiCoupled` |
+| the flow | `0/<region>/phi` (read) | none: a background field |
 
-Assumed throughout: symmetric, binary, univalent electrolyte with equal diffusivities
-(one salt concentration `c`, one ionic potential `V`); no Faradaic reactions; electrodes are
-equipotential (`phiS` is one number, `phiE`); the flow is not affected by the ions.
-Another electrolyte would be another solver.
+Not modelled: surface conduction and electro-osmotic flow in the pores, Faradaic reactions,
+flow electrodes (FCDI). The flow does not depend on the ions.
 
-## 1. The unified equations
+## 0. Notation
 
-Salt (all zones):
+That of Hemmatifar, Stadermann & Santiago, J. Phys. Chem. C 119 (2015) 24681 (their
+sections 2.1, 2.2 and Table 1), generalised from `i = +-1` to any species `i`. The potential
+`phi` of the paper is called `V` here (`phi` is the face flux in OpenFOAM).
 
-    eps dc/dt + div(u c) - div(Deff grad c) = - mic dw/dt                    (S)
+| paper | code | meaning |
+|-------|------|---------|
+| `c_i`, `c_M,i` | `c.<i>` | concentration of the species `i` in the gap and in the macropores [mol/m3] |
+| `c_m,i` | `cm.<i>` | concentration in the micropores (per micropore volume) [mol/m3] |
+| `z_i`, `D_i`, `V_T` | `z`, `D`, `VT` | valence, free-solution diffusion coefficient, `kT/e` |
+| `p_M`, `p_m` | `eps`, `mic` | macropore and micropore volume fractions |
+| `D_e,i/D_i` | `diffusionRatio` | effective over free diffusivity of the macropores (the same for all species) |
+| `p_M D_e/D` | `Df` | diffusivity factor: `Deff,i = Df D_i` (1 in the gap) |
+| `phi` | `V` | ionic potential of the solution in the macropores [V] |
+| `phi_e` | `phiS` | potential of the solid matrix of an electrode [V] |
+| `dphi_D`, `dphi_m` | `VD`, `phiS - V - VD` | Donnan and micropore (Stern) potential drops |
+| `mu_att,i` | `muAtt` | non-electrostatic adsorption energy [kT] |
+| `C_m` | `Cm` | volumetric capacitance of the micropores [F/m3] |
+| `2 q_m = c_m+ - c_m-` | `2 qm`, `qm = (1/2) sum_i z_i c_m,i` | net charge density of the micropores |
+| `V_cell = 2 phi_e`, `V_ext`, `R_c`, `I_ext` | `phiS` of the terminals, `Vext`, `Rc`, `I` | circuit |
 
-Charge / ionic potential (all zones):
+## 1. The equations
 
-    div(Deff c grad V) = V_T mic dq/dt                                       (P)
+In every region (`eps = 1`, `mic = 0` in a free liquid; `u = 0` in the macropores of an
+electrode unless a flow is read), for **every species `i`** (Hemmatifar Eq. 5)
 
-with `c` the salt concentration of the macropores and gap [mol/m3], `V` the ionic potential [V],
-`V_T = kT/e`, `u` the superficial velocity, and `q`, `w` the charge and the salt (sum of both ions)
-stored in the micropores [mol per m3 of micropore volume], provided by the `edlModel`.
-Equation (P) is the conservation of ionic charge, `div(sigma grad V) = (stored charge rate)` with
-`sigma = F^2 (D+ + D-) c / (RT)` written in molar units; it uses the same `Deff` as (S).
+```
+eps dc_i/dt + div(u c_i) - div( Deff,i ( grad c_i + z_i c_i grad V / V_T ) ) = - mic dc_m,i/dt        (S_i)
+```
 
-### Coefficients
+with the micropore concentrations from the double-layer closure of the electrode
+(section 3). The macropores and the gap are electroneutral, `sum_i z_i c_i = 0`; summing
+`z_i (S_i)` gives the conservation of the ionic charge, which determines `V`
+(Hemmatifar Eq. 7 generalised):
 
-Per cell, from the zone the cell belongs to:
+```
+div( kappa grad V ) = V_T [ mic d(2 q_m)/dt - div( sum_i z_i Deff,i grad c_i ) ],   kappa = sum_i z_i^2 Deff,i c_i   (P)
+```
 
-| coefficient | symbol | gap (free liquid) | electrode | porous spacer (3D cases) |
-|-------------|--------|-------------------|-----------|--------------------------|
-| `eps`  | storage factor of the salt | 1 | `p_M` (macroporosity) | `p_S` |
-| `Deff` | effective diffusivity | `D` | `p_M D_e` (= `p_M D / tau`) | `p_S D / tau_S` (as given) |
-| `mic`  | micropore volume fraction | 0 | `p_m` | 0 |
+For a binary symmetric electrolyte with equal diffusivities the second term vanishes and
+`(P)` is Eq. 7 with `kappa = 2 Deff c`; `(S_+) + (S_-)` is the salt equation (Eq. 6). The
+charge balance `(P)` of an electrolyte of unequal diffusivities contains the diffusion
+potential (the divergence of the diffusion current). In the solver all `N` species equations
+are solved (no species is eliminated by electroneutrality) and `(P)` gives `V`.
 
-`maskE` is 1 in the electrode zone (the zone of the double-layer closure) and 0 elsewhere.
-The piecewise definition is the same as the blended form with the mask `chi = maskE`:
+**Electroneutrality.** The species equations are solved one by one, so truncation errors
+would let `sum_i z_i c_i` drift. After every solve, the concentrations of a cell are scaled
+(`electrolyte::neutralise`): all cations by one factor, all anions by another, such that the
+charge of the cations equals that of the anions (their mean). For a binary symmetric
+electrolyte the correction is the average of the two concentrations; it is zero at
+convergence up to the drift of the iteration.
 
-    eps  = p_S + (p_M - p_S) chi            (p_S = 1 for a non-porous spacer)
-    mic  = p_m chi
-    Deff = D_S (1 - chi) + D_E chi          (D_S = D, D_E = p_M D_e)
+### Interfaces of regions
 
-The user states the three numbers per zone; how they were obtained (tortuosity, Bruggeman, ...)
-is the business of the dictionary (`${{ $pM * $De }}` etc.).
+At the interface of two regions the concentration of every species and the potential are
+continuous, and the flux of every species and the current are continuous (Hemmatifar
+BC (5), (6): `p_M D_e dc/dy|e = D dc/dy|s`). On a mapped patch pair the boundary condition
+`cdiCoupled` sets, for `x = c_i, V` (and the sensitivities of `V`) with `K = Df delta` (`delta`
+the inverse distance of the cell centre from the face),
 
-### The two limits
+```
+x_f = (K x_P + K_nbr x_nbr) / (K + K_nbr)
+```
 
-*Gap* (`maskE = 0`): `eps = 1`, `mic = 0`, `Deff = D`:
-
-    dc/dt + div(u c) - div(D grad c) = 0,        div(D c grad V) = 0
-
-*Electrode* (`maskE = 1`, `u = 0`, i.e. no flow in the electrode):
-
-    p_M dc/dt - div(p_M D_e grad c) = - p_m dw/dt,     div(p_M D_e c grad V) = V_T p_m dq/dt
-
-which is Eqs. (9)-(10) of Hemmatifar et al. (2015), and Eqs. 9-10 of Nordstrand & Dutta (2022)
-with `u_sup = p_M u`.
-
-### Zone interfaces
-
-Face values of `Deff` are interpolated harmonically, so the fluxes are continuous across a zone
-interface: `Deff,e dc/dy|e = Deff,s dc/dy|s` and the same for `c grad V`; this is Hemmatifar's
-`p_M D_e dc/dy|e = D dc/dy|s`. The storage terms are weighted cell by cell with `eps` and `mic`.
+as a mixed condition (reference value: the neighbour cell, value fraction `K_nbr/(K+K_nbr)`).
+Because `Deff,i = Df D_i` has the same ratio between two regions for all species, the
+diffusion, conduction and migration fluxes of both sides are proportional to the same
+harmonic conductance `K K_nbr/(K+K_nbr)` and are continuous for every species (also the
+migration flux `phiTot`, which is evaluated with the snGrad of the boundary condition).
+The regions are coupled through the outer iteration (section 2). Ion-exchange membranes
+(a Donnan jump of `c_i` and `V` at their interfaces) will be further boundary conditions of
+this kind; the species of a membrane would carry the fixed charge in their electroneutrality.
 
 ### Flow
 
-`u` (face flux `phi`) is a given background field: at the ion concentrations of CDI it does not
-depend on the ions, and the surface conduction (electro-osmosis) in the macropores is neglected. It
-is read from the time directory; today `initializeVelocity` writes the plane Poiseuille profile
-in the gap and zero in the electrode. The planned step is a porous steady (later transient) flow
-solve in all zones, with a large resistance in the electrode for the flow-between cells and the real
-porosities for the flow-through cells. The salt equation needs only `phi`, and it is the superficial
-(Darcy) flux that must be passed, since (S) is written in `u_sup`.
+`phi` (superficial face flux) is read from `<time>/<region>/phi` if present, zero otherwise
+(`initializeVelocity -region gap` writes the Poiseuille flow of a flow-between cell). It is
+the only flow data: the flow of a flow-through cell comes from a porous incompressible
+solver; `phi` of the two sides of an interface must be equal and opposite.
 
 ## 2. Time discretisation and the outer loop
 
-Euler implicit, fully coupled by an outer loop per time step (Picard with Anderson acceleration,
-`CDI` in `fvSolution`). Per outer iteration:
+Euler implicit, fully coupled over all regions: an outer (Picard) iteration inside each time
+step with no under-relaxation (`system/cdiControlDict`, `CDI { nOuter outerTol andersonDepth }`).
+One outer iteration:
 
-1. `edl.correct()`: `q, w, dqdV, dwdc` from `c, V, phiS`
-2. potential equation, linearised in `V`:
-   `-div(Deff c grad V) + a V = -V_T mic (q - qOld)/dt + a V_old`, `a = V_T mic dqdV/dt`
-3. if the circuit is coupled to the current: one Newton step on `phiE` (section 4)
-4. `edl.correct()`, salt equation, linearised in `c`:
-   `(eps + mic dwdc) dc/dt + div(u c) - div(Deff grad c) = -mic ((w - wOld) - dwdc (c - c_old))/dt`
+1. in every region: `edl.correct()`, then `(P)` linearised in `V`
+   (`a = V_T mic d(2 q_m)/dV / dt`; `-div(kappa grad V) + a V = -V_T mic dSigma/dt + a V^k + V_T div(sum z_i Deff,i grad c_i)`);
+2. the circuit (section 4): Newton step for the potentials of the electrodes;
+3. in every region: `edl.correct()`, then `(S_i)` for every species, linearised in `c_i` with
+   `dcmdc_i` (the derivative of `c_m,i` for a common scaling of all macropore
+   concentrations, divided by `c_i`; it keeps the electroneutral direction):
+   `(eps + mic dcmdc_i) dc_i/dt + div(phiTot_i c_i) - div(Deff,i grad c_i) = -mic ((c_m,i - c_m,i^old) - dcmdc_i (c_i - c_i^old))/dt`,
+   where `phiTot_i = phi - (z_i Deff,i / V_T) snGrad(V) |S|` is the flux of the flow plus the
+   migration flux; then the electroneutrality correction;
+4. residual and Anderson acceleration of `(V, c_i)` of all regions.
 
-Storage terms are differences of the stored quantities, so charge and salt are conserved exactly.
+The storage terms use differences of the stored quantities, so ions and charge are conserved
+in the storage terms for any `dcmdc`. The coupling between the species through the double
+layer (and of the regions through the interfaces) is lagged inside the loop.
 
 ## 3. `edlModel`: the double layer
 
-`src/cdiModels/edlModel`, selected with `doubleLayerModel` in `constant/edlProperties`:
+Contract (see `src/cdiModels/edlModel/edlModel.H`): from the macropore concentrations `c_i`,
+the ionic potential `V` and the potential `phiS` of the electrode, in all cells of the region,
+`correct()` provides the fields (registered in the mesh of the region)
 
-    electrodeZone       electrode;
-    doubleLayerModel    modifiedDonnan;
-    modifiedDonnanCoeffs { Cm 150e6; muAtt 1.5; }
+| field | meaning |
+|-------|---------|
+| `cm.<i>` (`cmOld.<i>`) | micropore concentrations (previous time level) |
+| `dcmdc.<i>` | `dc_m,i/dc_i` for a common scaling of the concentrations, `/c_i` [-] |
+| `qm` | `(1/2) sum_i z_i c_m,i` |
+| `dqmdV` | `dq_m/dV` at fixed `c` [mol/(m3 V)] |
+| `cm0.<i>` | micropore concentrations of the uncharged electrode at the reference concentrations (the zero of the stored-ion diagnostics) |
 
-### Contract
+The closure may depend on `phiS` and `V` only through `phiS - V`. A model also provides
+`potentialDrop(cell)` (`phiS - V` of the stored state, to rebuild `V` on restart) and
+`uncharged()`.
 
-In every cell of the electrode zone, given `c`, `V`, the solid potential `phiS` (set by the
-circuit) and the internal state of the model, `correct()` provides
+### `modifiedDonnan` (Hemmatifar 2015, Biesheuvel 2012)
 
-| output | meaning |
-|--------|---------|
-| `q`    | net charge in the micropores [mol/m3] (negative while charging) |
-| `w`    | salt in the micropores [mol/m3] |
-| `dqdV` | `dq/dV` at fixed `c` [mol/(m3 V)] |
-| `dwdc` | `dw/dc` at fixed `V` [-] |
+```
+c_m,i = c_i exp(-z_i x + mu_att,i),   x = dphi_D / V_T
+(phi_S - V) / V_T = x - kappa sum_i z_i c_m,i,       kappa = F / (C_m V_T)      (Hemmatifar Eqs. 1, 2, 8)
+```
 
-and the model provides, for the solver and the diagnostics,
+`g(x) = x - kappa sum_i z_i c_i exp(mu_i - z_i x) - (phi_S - V)/V_T` is strictly increasing,
+so the root is unique (damped Newton per cell, warm-started from `VD`). With
+`S2 = sum_i z_i^2 c_m,i` and `g' = 1 + kappa S2`:
 
-| function | use |
-|----------|-----|
-| `potentialDrop(i)` | `phiS - V` in equilibrium with the stored state of cell `i`: restart (`V = phiE - drop`) and the upper bound of `phiE` |
-| `uncharged(c)` | `w` of the uncharged electrode at concentration `c`: the reference of the stored-salt diagnostic (`Gamma_vol = 2 mic (w - w0)`, `w0 = uncharged(c0)`) |
+```
+dq_m/dV|c = S2 / (2 V_T g'),      dcmdc_i = (c_m,i / c_i) (1 - z_i kappa (2 q_m) / g')
+```
 
-Requirements on a model: the closure depends on the potentials only through `phiS - V` (so the
-circuit iteration can shift `V` and `phiS` together, `dq/dphiS = -dq/dV`); `dqdV >= 0`;
-the state it needs for a restart is a registered field it reads from and writes to the time
-directories (`VD` for `modifiedDonnan`).
-
-Everything else (parameters, state, the algebraic or ODE closure) is private to the model. The
-model registers `q, w, qOld, wOld, dqdV, dwdc, w0`; the function objects take `q, w, w0` from the
-registry (with `eps, mic, maskE`), so they do not know the model.
-
-### `modifiedDonnan` (Hemmatifar et al. 2015)
-
-    c_m,i = c exp(-z_i x + mu),   x = dphi_D / V_T
-    q = -c e^mu sinh x,  w = c e^mu cosh x
-    (phiS - V)/V_T = x + (2F / (C_m V_T)) c e^mu sinh x                     (damped Newton in x per cell)
-
-### How the planned models fit the same contract
-
-* *improved mD* (Biesheuvel et al. 2014; Nordstrand & Dutta 2022), `mu = E/w`, and the *SmD*
-  capacitance `C_m = C_m0 + alpha q^2`: per cell the unknowns are `(x, w)`,
-  `w = c e^{E/w} cosh x`, `r = (phiS - V)/V_T = x - 2 F q / (C_m V_T)` with
-  `q = -c e^{E/w} sinh x`. A 2x2 Newton per cell gives `q, w`; `dqdV = -(1/V_T) dq/dr` and
-  `dwdc` follow by implicit differentiation. State: `VD` (and `w` as warm start).
-* *Gouy-Chapman-Stern* (non-overlapping double layers): `q` and `w` as the diffuse-layer charge and
-  salt excess of the surface, with the Stern drop in the closure; the same four outputs.
-* *Rate-limited sorption* (Salamat & Hidrovo 2020): `q` and `w` are states advanced in time with
-  the Butler-Volmer-like exchange between macro- and micropores, implicitly per cell; `dqdV`
-  and `dwdc` are then the derivatives of the implicit update (they contain `dt`).
-  The state fields are the micropore concentrations.
+(for `z = +-1`, equal `mu_att`: Eq. 13 and the `dw/dc` of the single-salt form;
+`mu_att` is one value or one per species). Different valences, asymmetric electrolytes and
+different `mu_att` need no change of the solver.
 
 ## 4. `externalCircuit`: the circuit
 
-`src/cdiModels/externalCircuit`, selected with `externalCircuit` in `constant/circuitProperties`.
+The electrodes are equipotential regions; the circuit connects some of them (its terminals)
+and is one equation per terminal, `R_k(phi, I, t) = 0`, between the potentials `phi_k` of the
+terminals and the currents `I_k` into them (`I_k = dQ_k/dt`, `Q_k = -F int mic sum_i z_i c_m,i dV`).
+`voltageSource` (positive and negative electrode regions, `Vext`, `Rc`):
 
-The model is the half cell between the symmetry plane and one electrode: `V_cell = 2 phiE`, the
-current `I` of the half cell is the cell current (`I = -W sum 2F mic dq/dt A`, positive while
-charging). A circuit is one scalar equation
+```
+R_1 = phi_+ - phi_- - (Vext - Rc I_+)      V_cell = Vext - Rc I   (Hemmatifar Eq. 16)
+R_2 = I_+ + I_-                            the cell is isolated: fixes phi_+ + phi_- relative to the ionic potential
+```
 
-    R(phiE, I, t) = 0,        with dR/dphiE and dR/dI
+so that the cell does not have to be symmetric. The solver iterates it with Newton's method
+(`(dR/dphi + dR/dI dI/dphi) dphi = -R`); `dI_k/dphi_l = W F sum mic d(2 q_m)/dV (delta_kl - s_l) A/dt` with the
+sensitivities `s_l = dV/dphi_l` of the linearised `(P)`, `(-div(kappa grad) + a) s_l = a 1_l`
+(one field `sens.<terminal>` per terminal, in every region), and after the step `V += sum_l s_l dphi_l`.
+A fixed-point update of `phi` diverges (`I ~ Q/dt`).
 
-solved with Newton's method inside the outer iteration. The sensitivity `dI/dphiE` is obtained from
-the linearised potential equation (`(L + a) s = a`, `s = dV/dphiE`,
-`dI/dphiE = W sum 2F mic dqdV (1 - s) A/dt`):
-
-    dphiE = -R / (dR/dphiE + dR/dI dI/dphiE),     V += s dphiE
-
-If the circuit does not depend on `I` (`coupled()` false) then `phiE(t)` is explicit and the
-sensitivity is not computed.
-
-| circuit | `R` | `dR/dphiE` | `dR/dI` | status |
-|---------|-----|------------|---------|--------|
-| `voltageSource`, `Rc > 0` | `phiE - (Vext - Rc I)/2` | 1 | `Rc/2` | implemented |
-| `voltageSource`, `Rc = 0` | `phiE - Vext/2` | 1 | 0 (not coupled) | implemented |
-| constant current `I0` | `I - I0` | 0 | 1 | planned |
-| current source with resistance | `I - I0` with the voltage cut-off as stage logic | | | planned |
-
-Stages (charge, discharge, cycles, pulsed operation) are time-dependent circuits: `phiE(t)` and
-`residual(t, ...)` take the time for this reason.
-
-### Where `Rc` lives
-
-`Rc` is a parameter of the circuit, so it is in `voltageSourceCoeffs` of
-`constant/circuitProperties`, next to `Vext` (the external **cell** voltage; the electrode
-potential is `Vext/2`). The EDL model never sees the circuit and the circuit never sees the EDL
-model: they meet only in the scalars `phiE` and `I`.
+`V = 0` at the inlet and the outlet fixes the reference of the ionic potential; `R_2` makes the
+net current through them zero.
 
 ## 5. Dictionaries of the hemmatifar2015 case
 
-| file | content |
-|------|---------|
-| `constant/transportProperties` | `VT`; `zones { gap {...} electrode {...} }` with `porosity`, `Deff`, `microporosity`; case options: `resetV`, `W`, `thickness`, `c0`, `mtot`, `Mw` |
-| `constant/edlProperties` | `electrodeZone`, `doubleLayerModel`, `<model>Coeffs` |
-| `constant/circuitProperties` | `externalCircuit`, `<circuit>Coeffs` |
-| `system/fvSolution` | linear solvers, `CDI { nOuter outerTol andersonDepth ... }` |
+| file | contents |
+|------|----------|
+| `constant/regionProperties` | `regions ( liquid (gap) electrode (anode cathode) )` |
+| `constant/electrolyteProperties` | `VT`, `species { K {z D c0} Cl {z D c0} }` |
+| `constant/cdiProperties` | `W`, `thickness`, `mtot`, `salt { Mw ionsPerUnit }`, `resetV`, `cMin` |
+| `constant/<region>/porousProperties` | `porosity`, `diffusionRatio`, `microporosity` (Table 1) |
+| `constant/<electrode>/edlProperties` | `doubleLayerModel modifiedDonnan; modifiedDonnanCoeffs { Cm muAtt }` |
+| `constant/circuitProperties` | `externalCircuit voltageSource; voltageSourceCoeffs { positive negative Vext Rc }` |
+| `system/cdiControlDict` | `CDI { nOuter outerTol andersonDepth deltaTSchedule outerVerbose }` |
+| `system/<region>/fvSchemes, fvSolution` | per-region (copied from `*.region` by `Allrun.pre`); solvers `"c\..*"` and `V` |
+| `0/<region>/c.<i>, V, VD, phi` | `cdiCoupled` on the interface patches `<region>_to_<region>` |
 
-Every cell must be in exactly one zone; the zone named in `edlProperties` must have a positive
-`microporosity` and no other zone may have one.
+The meshes are made by `blockMesh` (cellZones `gap`, `anode`, `cathode`) and
+`splitMeshRegions -cellZones -overwrite`, which creates the interface patches
+`<region>_to_<region>` (`mappedWall`).
 
 ## 6. Fields registered by the solver (read by the function objects)
 
-`c`, `V`, `phi`, `phiS`, `eps`, `mic`, `Deff`, `maskE`, and from the EDL model `q`, `w`, `qOld`,
-`wOld`, `dqdV`, `dwdc`, `w0`.
+In every region: `c.<i>`, `V`, `phi`, `eps`, `mic`, `Df`; in the electrodes also `phiS`,
+`VD` (modifiedDonnan) and the fields of section 3. `cdiDiagnostics` takes `c.<i>`, `eps`,
+`phi` and, in the electrodes, `mic`, `cm.<i>`, `cm0.<i>` from the registries of the regions.
+
+Diagnostics (per mass `m_tot` of both electrodes, Hemmatifar Eqs. 21-24, `nu` ions per salt unit,
+`M_w` its molar mass): `Gamma_vol = W M_w/(nu m_tot) sum_electrodes int mic sum_i (c_m,i - c_m,i^0) dA`,
+`Gamma_out = W M_w/(nu m_tot) int Q sum_i (c0_i - c_out,i) dt`, `Gamma_inv` the change of the salt in
+the macropores and the gap, `balance = Gamma_vol + Gamma_inv - Gamma_out`, `Sigma` the charge of
+an electrode, `I_ext = d|Q|/dt`.

@@ -15,26 +15,32 @@ flow-between cell with modified-Donnan (mD) micropores, after
 
 ## Model in short
 
-Per cell of the top half of the cell (symmetry plane at `y = 0`):
+Several regions (free liquid, porous electrodes), each its own mesh, coupled at their interfaces by the
+boundary condition `cdiCoupled`. In every region and for every species `i` of the electrolyte:
 
 | field | meaning |
 |-------|---------|
-| `c`   | salt concentration in the gap and electrode macropores [mol/m3] |
+| `c.<i>` | concentration of the species `i` in the gap and in the macropores [mol/m3] |
 | `V`   | ionic potential of the solution [V] |
-| `VD`  | state of the `modifiedDonnan` model: Donnan potential drop of the micropores [V] (electrode only) |
+| `cm.<i>`, `VD`  | micropore concentrations and the state of the `modifiedDonnan` model (electrodes only) |
 
-- The solver solves two unified equations, zone by zone (see [`doc/formulation.md`](doc/formulation.md)):
-  salt `eps dc/dt + div(u c) - div(Deff grad c) = -mic dw/dt`, charge `div(Deff c grad V) = V_T mic dq/dt`
-  (porosity-weighted, conservative zone interfaces). `eps`, `Deff`, `mic` come from `zones` in `constant/transportProperties`.
-- The EDL closure (`q`, `w`, `dq/dV`, `dw/dc` from `c`, `V` and the electrode potential) is a run-time selectable `edlModel`
-  (`constant/edlProperties`; now `modifiedDonnan`: `phi_e - V = dphi_D + (2F/C_m) c e^mu sinh(dphi_D/V_T)`).
-- The external circuit is a run-time selectable `externalCircuit` (`constant/circuitProperties`; now `voltageSource`:
-  `V_cell = Vext - Rc I`), one scalar equation `R(phiE, I, t) = 0` solved inside the outer iteration.
-- Time stepping: fully coupled outer iteration per time step, no under-relaxation (see `CDI` in `fvSolution`).
+- The solver solves the unified equations (see [`doc/formulation.md`](doc/formulation.md)):
+  ions `eps dc_i/dt + div(u c_i) - div(Deff,i (grad c_i + z_i c_i grad V/V_T)) = -mic dc_m,i/dt` for every species and the
+  charge balance for `V` (any number of species, valences, diffusivities).
+- The species are a run-time `electrolyte` (`constant/electrolyteProperties`), the regions are listed in
+  `constant/regionProperties` with their coefficients in `constant/<region>/porousProperties`.
+- The EDL closure (`c_m,i`, `dq_m/dV`, `dc_m,i/dc_i` from `c_i`, `V` and the electrode potential) is a run-time selectable `edlModel`
+  of every electrode (`constant/<region>/edlProperties`; now `modifiedDonnan` for any valences and asymmetric electrolytes).
+- The external circuit is a run-time selectable `externalCircuit` (`constant/circuitProperties`; now `voltageSource`
+  between two electrodes: `V_cell = Vext - Rc I`, isolated cell) solved inside the outer iteration by Newton steps.
+- Time stepping: fully coupled outer iteration per time step, no under-relaxation (see `CDI` in `system/cdiControlDict`).
+- The flow is not solved: `phi` is read from the time directories (`initializeVelocity` writes a Poiseuille flow).
 
-Post-processing is done by function objects (library `cdiFunctionObjects`, called from `controlDict`):
-`cdiDiagnostics` (flux-weighted outlet concentration, `Gamma(t)` [mg/g] from the micropore volume and from the outflow balance, `Sigma(t)` [C/g], current, global salt balance) and `cdiFields` (micropore counterion concentration).
+Post-processing is done by the function object `cdiDiagnostics` (library `cdiFunctionObjects`, called from `controlDict`):
+flux-weighted outlet concentration, `Gamma(t)` [mg/g] from the micropore volume and from the outflow balance, `Sigma(t)` [C/g], current, global salt balance.
 The solver itself only solves the equations.
+
+Not modelled: surface conduction / electro-osmotic flow in the pores, Faradaic reactions, flow electrodes (FCDI).
 
 ## Requirements
 
@@ -65,10 +71,10 @@ See `tutorials/hemmatifar2015/README.md` for the settings.
 ```
 applications/
   solvers/cdiFoam/                        solver
-  utilities/initializeVelocity/           plane-Poiseuille velocity + phi
-src/cdiModels/                            library: transportCoefficients, edlModel (modifiedDonnan),
-                                          externalCircuit (voltageSource)
-src/functionObjects/cdiFunctionObjects/   cdiDiagnostics, cdiFields
+  utilities/initializeVelocity/           plane-Poiseuille velocity + phi of the gap region
+src/cdiModels/                            library: electrolyte, regionCoefficients, cdiCoupled (boundary condition),
+                                          edlModel (modifiedDonnan), externalCircuit (voltageSource)
+src/functionObjects/cdiFunctionObjects/   cdiDiagnostics
 doc/formulation.md                        the equations, the interfaces, the dictionaries
 tutorials/hemmatifar2015/                 Allrun, Allrun.pre, Allrun.init, Allclean
 Allwmake
