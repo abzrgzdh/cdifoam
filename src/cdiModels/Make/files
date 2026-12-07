@@ -1,3 +1,5 @@
+electrolyte/electrolyte.C
+
 transportCoefficients/transportCoefficients.C
 
 edlModel/edlModel.C
