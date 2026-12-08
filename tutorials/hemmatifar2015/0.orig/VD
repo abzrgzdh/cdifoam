@@ -10,34 +10,23 @@ FoamFile
     version     2.0;
     format      ascii;
     class       volScalarField;
-    location    "0/cathode";
-    object      V;
+    object      VD;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Ionic potential of the solution in the macropores [V].
+// Donnan potential drop of the micropores [V] (state of the modifiedDonnan
+// model); only in the electrodes (removed from the spacers by Allrun.pre).
 dimensions      [1 2 -3 0 0 -1 0];
 
 internalField   uniform 0;
 
 boundaryField
 {
-    wall
+    ".*"
     {
-        type            zeroGradient;
-    }
-
-    "(gap|anode|cathode)_to_(gap|anode|cathode)"
-    {
-        type            cdiCoupled;
+        type            calculated;
         value           $internalField;
     }
-
-    frontAndBack
-    {
-        type            empty;
-    }
-
 }
 
 // ************************************************************************* //

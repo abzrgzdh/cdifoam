@@ -9,34 +9,29 @@ FoamFile
 {
     version     2.0;
     format      ascii;
-    class       volScalarField;
-    location    "0/cathode";
-    object      VD;
+    class       dictionary;
+    object      fvSolution;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Donnan potential drop of the micropores [V] (state of the modifiedDonnan model).
-dimensions      [1 2 -3 0 0 -1 0];
-
-internalField   uniform 0;
-
-boundaryField
+solvers
 {
-    wall
+    "c\..*"
     {
-        type            zeroGradient;
+        solver          PBiCGStab;
+        preconditioner  DILU;
+        tolerance       1e-10;
+        relTol          0;
     }
 
-    "(gap|anode|cathode)_to_(gap|anode|cathode)"
+    // V and its sensitivities to the potentials of the terminals
+    V
     {
-        type            zeroGradient;
+        solver          PCG;
+        preconditioner  DIC;
+        tolerance       1e-12;
+        relTol          0;
     }
-
-    frontAndBack
-    {
-        type            empty;
-    }
-
 }
 
 // ************************************************************************* //

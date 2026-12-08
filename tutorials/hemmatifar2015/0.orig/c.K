@@ -10,45 +10,23 @@ FoamFile
     version     2.0;
     format      ascii;
     class       volScalarField;
-    location    "0/gap";
-    object      c.Cl;
+    object      c.K;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Concentration of Cl- [mol/m^3] (= mM) in the gap.
+// Concentration of K+ [mol/m^3] (= mM) in the gap and in the macropores.
+// Boundary conditions: system/<region>/changeDictionaryDict
 dimensions      [0 -3 0 0 1 0 0];
 
 internalField   uniform 20;
 
 boundaryField
 {
-    inlet
+    ".*"
     {
-        type            fixedValue;
+        type            calculated;
         value           $internalField;
     }
-
-    outlet
-    {
-        type            zeroGradient;
-    }
-
-    wall
-    {
-        type            zeroGradient;
-    }
-
-    "(gap|anode|cathode)_to_(gap|anode|cathode)"
-    {
-        type            cdiCoupled;
-        value           $internalField;
-    }
-
-    frontAndBack
-    {
-        type            empty;
-    }
-
 }
 
 // ************************************************************************* //

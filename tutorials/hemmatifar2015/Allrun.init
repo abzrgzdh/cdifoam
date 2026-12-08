@@ -10,13 +10,12 @@ then
     export DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH}:${FOAM_LIBBIN}:${FOAM_USER_LIBBIN}"
 fi
 
-restore0Dir
-
-# Plane Poiseuille profile in the gap zone (mean Uavg, max 1.5*Uavg); also writes phi
+# Plane Poiseuille profile in the gap (mean Uavg, max 1.5*Uavg, centre plane
+# y = 0); also writes phi, the only flow data cdiFoam reads (the electrodes of
+# a flow-between cell have no flow).
 # H = full gap height [m], Uavg = mean velocity [m/s]
-runApplication initializeVelocity -time 0 -H 0.8e-3 -Uavg 4.38e-4
+runApplication initializeVelocity -region gap -time 0 -H 0.8e-3 -Uavg 4.38e-4
 
-# Regions are the cellZones "gap" / "electrode" made by blockMesh.
-# V is initialised by the solver itself (resetV true in constant/transportProperties)
+# V is initialised by the solver itself (resetV true in constant/cdiProperties)
 
 #------------------------------------------------------------------------------

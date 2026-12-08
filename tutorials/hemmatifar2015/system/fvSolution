@@ -11,9 +11,12 @@ FoamFile
     format      ascii;
     class       dictionary;
     location    "system";
-    object      cdiControlDict;
+    object      fvSolution;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// The solver reads the settings of the outer iterations from here; the
+// linear solvers of a region are in system/<region>/fvSolution
 
 // Outer (Picard/Newton-like) iterations inside every time step, over all
 // regions. No under-relaxation, no residualControl.

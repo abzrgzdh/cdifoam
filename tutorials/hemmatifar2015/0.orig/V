@@ -10,34 +10,22 @@ FoamFile
     version     2.0;
     format      ascii;
     class       volScalarField;
-    location    "0/anode";
-    object      c.K;
+    object      V;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Concentration of K+ [mol/m^3] in the macropores.
-dimensions      [0 -3 0 0 1 0 0];
+// Ionic potential of the solution [V]; 0 at the inlet and the outlet.
+dimensions      [1 2 -3 0 0 -1 0];
 
-internalField   uniform 20;
+internalField   uniform 0;
 
 boundaryField
 {
-    wall
+    ".*"
     {
-        type            zeroGradient;
-    }
-
-    "(gap|anode|cathode)_to_(gap|anode|cathode)"
-    {
-        type            cdiCoupled;
+        type            calculated;
         value           $internalField;
     }
-
-    frontAndBack
-    {
-        type            empty;
-    }
-
 }
 
 // ************************************************************************* //

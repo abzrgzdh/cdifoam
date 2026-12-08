@@ -15,7 +15,8 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Copied to system/<region>/fvSchemes by Allrun.pre
+// Only so that pre-processing of the default region (checkMesh, ...) can
+// proceed: the solver reads system/<region>/fvSchemes
 
 ddtSchemes
 {

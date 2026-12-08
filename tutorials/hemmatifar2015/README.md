@@ -20,10 +20,14 @@ Single steps: `Allrun.pre` (mesh), `Allrun.init` (fields).
 `V_CHARGE` sets the external (cell) voltage `Vext` of the charge (default 1 V; formerly `EV_CHARGE`, the electrode potential `Vext/2`).
 `Allrun` writes `Vext` to `constant/circuitProperties` for each stage and never reads it back; the charge value is restored on exit.
 
-The regions are the cellZones of `blockMeshDict` (`gap`, `anode`, `cathode`), split into meshes by
-`splitMeshRegions -cellZones -overwrite` (`Allrun.pre`), which makes the interface patches `<region>_to_<region>`
-(`mappedWall`, boundary condition `cdiCoupled` in `0.orig/<region>/`). Dictionaries per region: `constant/<region>/`,
-`0.orig/<region>/`, `system/<region>/` (`fvSchemes`, `fvSolution`, copied from `system/*.region`).
+The case is laid out like the cht tutorials of OpenFOAM. The regions are the cellZones of `blockMeshDict`
+(`gap` = spacer, `anode`, `cathode` = electrodes, listed by type in `constant/regionProperties`), split into meshes
+by `splitMeshRegions -cellZones -overwrite` (`Allrun.pre`), which splits the global initial fields of `0.orig/` too and
+makes the interface patches `<region>_to_<region>` (`mappedWall`). The boundary conditions of every region
+(`cdiCoupled` on the interfaces) are set by `changeDictionary -region` from `system/<region>/changeDictionaryDict`.
+Dictionaries per region: `constant/<region>/`, `system/<region>/` (`fvSchemes`, `fvSolution`, `decomposeParDict`,
+`changeDictionaryDict`). The global `system/fvSchemes` is only there so that the pre-processing of the default
+region (`checkMesh`, ...) can proceed; the global `system/fvSolution` holds the outer-iteration settings (`CDI`).
 
 Settings worth knowing:
 - `system/myvars.h`: mesh density (`no_x_inlet_outlet`), Courant number `co` (implicit solver; 5-20).
@@ -31,7 +35,7 @@ Settings worth knowing:
 - `constant/<region>/porousProperties`: porosity, `D_e/D`, microporosity (Table 1 of the paper); `constant/cdiProperties`: `resetV`, geometry/mass for the diagnostics, the salt unit.
 - `constant/<electrode>/edlProperties`: `doubleLayerModel modifiedDonnan` and its `Cm`, `muAtt` (an asymmetric cell: different values for the two electrodes).
 - `constant/circuitProperties`: `externalCircuit voltageSource` with the electrode regions, `Vext` and `Rc` (default 4.7 ohm, Table 1 of the paper, for the comparison with Fig. 4; 0 = ideal voltage source).
-- `system/cdiControlDict`: `CDI { nOuter outerTol andersonDepth }` (depth 0
+- `system/fvSolution`: `CDI { nOuter outerTol andersonDepth }` (depth 0
   switches the Anderson acceleration of the outer iteration off) and, optionally,
   `deltaTSchedule ((t dt) ...)` (piecewise constant time step, replaces
   `deltaT` of `controlDict`) and `outerVerbose (<time-step indices>)` to log

@@ -10,34 +10,22 @@ FoamFile
     version     2.0;
     format      ascii;
     class       volScalarField;
-    location    "0/cathode";
     object      c.Cl;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Concentration of Cl- [mol/m^3] in the macropores.
+// Concentration of Cl- [mol/m^3] in the gap and in the macropores.
 dimensions      [0 -3 0 0 1 0 0];
 
 internalField   uniform 20;
 
 boundaryField
 {
-    wall
+    ".*"
     {
-        type            zeroGradient;
-    }
-
-    "(gap|anode|cathode)_to_(gap|anode|cathode)"
-    {
-        type            cdiCoupled;
+        type            calculated;
         value           $internalField;
     }
-
-    frontAndBack
-    {
-        type            empty;
-    }
-
 }
 
 // ************************************************************************* //

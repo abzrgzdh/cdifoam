@@ -10,13 +10,9 @@ FoamFile
     version     2.0;
     format      ascii;
     class       dictionary;
-    location    "system";
     object      fvSolution;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
-
-// Copied to system/<region>/fvSolution by Allrun.pre
-// The outer iterations are controlled by system/cdiControlDict
 
 solvers
 {

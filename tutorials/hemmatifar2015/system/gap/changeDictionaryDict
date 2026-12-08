@@ -1,0 +1,121 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      changeDictionaryDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Boundary conditions of the gap (the spacer region)
+
+c.K
+{
+    boundaryField
+    {
+        ".*"
+        {
+            type            zeroGradient;
+        }
+
+        inlet
+        {
+            type            fixedValue;
+            value           uniform 20;
+        }
+
+        "(gap|anode|cathode)_to_(gap|anode|cathode)"
+        {
+            type            cdiCoupled;
+            value           uniform 20;
+        }
+
+    }
+}
+
+c.Cl
+{
+    boundaryField
+    {
+        ".*"
+        {
+            type            zeroGradient;
+        }
+
+        inlet
+        {
+            type            fixedValue;
+            value           uniform 20;
+        }
+
+        "(gap|anode|cathode)_to_(gap|anode|cathode)"
+        {
+            type            cdiCoupled;
+            value           uniform 20;
+        }
+
+    }
+}
+
+V
+{
+    boundaryField
+    {
+        ".*"
+        {
+            type            zeroGradient;
+        }
+
+        inlet
+        {
+            type            fixedValue;
+            value           uniform 0;
+        }
+
+        outlet
+        {
+            type            fixedValue;
+            value           uniform 0;
+        }
+
+        "(gap|anode|cathode)_to_(gap|anode|cathode)"
+        {
+            type            cdiCoupled;
+            value           uniform 0;
+        }
+
+    }
+}
+
+U
+{
+    boundaryField
+    {
+        ".*"
+        {
+            type            noSlip;
+        }
+
+        inlet
+        {
+            type            fixedValue;
+            value           uniform (4.38e-4 0 0);   // profile set by initializeVelocity
+        }
+
+        outlet
+        {
+            type            zeroGradient;
+        }
+
+    }
+}
+
+
+// ************************************************************************* //

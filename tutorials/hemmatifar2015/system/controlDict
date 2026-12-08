@@ -57,9 +57,9 @@ functions
 
     // Profiles across the cell at x = L/2 every 30 s of simulated time (also in
     // parallel), one set per region. Used by plotProfiles.py
-    #includeFunc    sampleGap
-    #includeFunc    sampleAnode
-    #includeFunc    sampleCathode
+    #include        "sampleGap"
+    #include        "sampleAnode"
+    #include        "sampleCathode"
 }
 
 // ************************************************************************* //

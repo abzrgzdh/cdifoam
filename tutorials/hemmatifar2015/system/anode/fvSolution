@@ -9,35 +9,29 @@ FoamFile
 {
     version     2.0;
     format      ascii;
-    class       volScalarField;
-    location    "0/anode";
-    object      c.Cl;
+    class       dictionary;
+    object      fvSolution;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Concentration of Cl- [mol/m^3] in the macropores.
-dimensions      [0 -3 0 0 1 0 0];
-
-internalField   uniform 20;
-
-boundaryField
+solvers
 {
-    wall
+    "c\..*"
     {
-        type            zeroGradient;
+        solver          PBiCGStab;
+        preconditioner  DILU;
+        tolerance       1e-10;
+        relTol          0;
     }
 
-    "(gap|anode|cathode)_to_(gap|anode|cathode)"
+    // V and its sensitivities to the potentials of the terminals
+    V
     {
-        type            cdiCoupled;
-        value           $internalField;
+        solver          PCG;
+        preconditioner  DIC;
+        tolerance       1e-12;
+        relTol          0;
     }
-
-    frontAndBack
-    {
-        type            empty;
-    }
-
 }
 
 // ************************************************************************* //

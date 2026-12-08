@@ -1,0 +1,58 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://www.openfoam.com
+    \\  /    A nd           |
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      fvSchemes;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+ddtSchemes
+{
+    default         Euler;
+}
+
+gradSchemes
+{
+    default         Gauss linear;
+}
+
+divSchemes
+{
+    default         none;
+
+    // Flux of the flow plus migration flux of the species i: phiTot.<i>
+    "div\(phiTot\..*,c\..*\)"  Gauss linearUpwind grad(c);
+}
+
+laplacianSchemes
+{
+    default         none;
+
+    // Deff,i is uniform in a region; the interface fluxes are those of the
+    // cdiCoupled boundary conditions
+    "laplacian\(Deff,c\..*\)"    Gauss linear corrected;
+
+    // Harmonic face interpolation of the conductivity kappa = sum z^2 Deff c
+    // (V and its sensitivities to the potentials of the terminals)
+    "laplacian\(kappa,.*\)"       Gauss harmonic corrected;
+}
+
+interpolationSchemes
+{
+    default         linear;
+}
+
+snGradSchemes
+{
+    default         corrected;
+}
+
+// ************************************************************************* //

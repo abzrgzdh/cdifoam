@@ -2,13 +2,41 @@
 cd "${0%/*}" || exit                                # Run from this directory
 . ${WM_PROJECT_DIR:?}/bin/tools/RunFunctions        # Tutorial run functions
 #------------------------------------------------------------------------------
-# Mesh generation (parameters in system/myvars.h)
-
+# Mesh generation (parameters in system/myvars.h): one mesh with the cellZones
+# gap, anode and cathode ...
 runApplication blockMesh
 
-# Reorder the cells for cache locality (before any decomposition); keeps cellZones
-runApplication renumberMesh -overwrite
+# ... initial fields (global, 0.orig) ...
+restore0Dir
 
-runApplication checkMesh
+# ... split into the regions of the same names, fields included. The interface
+# patches are mappedWall patches <region>_to_<region> (cdiCoupled boundary
+# conditions)
+runApplication splitMeshRegions -cellZones -overwrite
+
+# Remove the fields that do not belong to a region: the velocity is the one of
+# the gap, the Donnan potential drop that of the electrodes
+for region in $(foamListRegions electrode)
+do
+    remove0DirFields -region "$region" -- U
+done
+for region in $(foamListRegions spacer)
+do
+    remove0DirFields -region "$region" -- VD
+done
+
+# Boundary conditions of every region (system/<region>/changeDictionaryDict)
+for region in $(foamListRegions)
+do
+    runApplication -s "$region" changeDictionary -region "$region"
+done
+
+# Reorder the cells for cache locality (before any decomposition) and check
+# every region
+for region in $(foamListRegions)
+do
+    runApplication -s "$region" renumberMesh -region "$region" -overwrite
+    runApplication -s "$region" checkMesh -region "$region"
+done
 
 #------------------------------------------------------------------------------

@@ -15,15 +15,20 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-// Regions of the cell (meshes made by splitMeshRegions -cellZones, Allrun.pre):
-//   liquid     free liquid (gap, porous spacer): no micropores
-//   electrode  porous electrodes with micropores and a double-layer model
+// Regions of the cell (meshes made by splitMeshRegions -cellZones, Allrun.pre),
+// by type as in chtMultiRegionFoam:
+//   spacer     free liquid between the electrodes, porous or not (a spacer that
+//              is partly porous is two regions with different porousProperties)
+//   electrode  porous electrode with micropores and a double-layer model
+//   membrane   ion-exchange membrane (not implemented yet)
 // Directories: constant/<region>/ (porousProperties, edlProperties),
-//              0/<region>/, system/<region>/
+//              0/<region>/, system/<region>/ (fvSchemes, fvSolution,
+//              changeDictionaryDict)
 regions
 (
-    liquid      (gap)
+    spacer      (gap)
     electrode   (anode cathode)
+    membrane    ()
 );
 
 // ************************************************************************* //
