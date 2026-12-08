@@ -164,8 +164,8 @@ int main(int argc, char *argv[])
         // Contributions to the residual, for the log
         scalar residC = 0, residV = 0, residE = 0;
 
-        // State at the start of the step: the scale of the residual if
-        // outerScaling is stepChange
+        // State at the start of the step: the change made by the step is
+        // the scale of the refinement residual (stepTol)
         const scalarField VStart(V.primitiveField());
         const scalar phiEStart = phiE;
 
@@ -284,19 +284,24 @@ int main(int argc, char *argv[])
             const scalarField dc(mag(c.primitiveField() - cPrev));
             const scalarField dV(mag(V.primitiveField() - VPrev));
 
-            // The change of an outer iteration is compared with c0 and V_T
-            // (outerScaling absolute) or with the change made in this time
-            // step, but within [stepFloor, 1] of c0 and V_T (stepChange): the
-            // external current is the increment of q over the step, so a
-            // fixed absolute error of V is a large relative error of the
-            // current once it has decayed (the current of the late charge
-            // alternated between two values on alternate steps, with an
-            // outer iteration stopping just below outerTol)
-            scalar scaleC = max(c0, SMALL);
-            scalar scaleV = VTv;
-            scalar scaleE = VTv;
+            // The change of an outer iteration is compared with c0 and V_T:
+            // this stops the iteration (outerTol)
+            residC = gMax(dc)/max(c0, SMALL);
+            residV = gMax(dV)/VTv;
+            residE = mag(phiE - phiEPrev)/VTv;
+            const scalar resid = max(residC, max(residV, residE));
 
-            if (cdi.stepScaled())
+            // The external current is the increment of q over the step, so
+            // an error of V that outerTol allows is a large relative error
+            // of it once it has decayed (the current of the late charge
+            // alternated between two values on alternate steps, with an
+            // outer iteration stopping just below outerTol). With stepTol the
+            // iteration is refined while it is cheap: the change of the
+            // iteration relative to the change made in this time step, but
+            // not to less than stepFloor of c0, V_T
+            scalar stepResid = 0;
+
+            if (cdi.stepTol() > 0)
             {
                 const scalar fl = cdi.stepFloor();
                 const scalarField& cOld = c.oldTime().primitiveField();
@@ -304,15 +309,16 @@ int main(int argc, char *argv[])
                 const scalar dVStep = gMax(mag(V.primitiveField() - VStart));
                 const scalar dEStep = mag(phiE - phiEStart);
 
-                scaleC = min(scaleC, max(dcStep, fl*scaleC));
-                scaleV = min(scaleV, max(dVStep, fl*scaleV));
-                scaleE = min(scaleE, max(dEStep, fl*scaleE));
+                stepResid = max
+                (
+                    gMax(dc)/min(max(c0, SMALL), max(dcStep, fl*c0)),
+                    max
+                    (
+                        gMax(dV)/min(VTv, max(dVStep, fl*VTv)),
+                        mag(phiE - phiEPrev)/min(VTv, max(dEStep, fl*VTv))
+                    )
+                );
             }
-
-            residC = gMax(dc)/scaleC;
-            residV = gMax(dV)/scaleV;
-            residE = mag(phiE - phiEPrev)/scaleE;
-            const scalar resid = max(residC, max(residV, residE));
 
             if (cdi.verbose())
             {
@@ -327,6 +333,7 @@ int main(int argc, char *argv[])
                     << ": resC " << residC
                     << " resV " << residV
                     << " resE " << residE
+                    << " stepRes " << stepResid
                     << " | dV/VT max " << gMax(dVS)/VTv
                     << " min " << gMin(dVS)/VTv
                     << " rms " << Foam::sqrt(gSumSqr(dVS)/nCells)/VTv
@@ -337,7 +344,7 @@ int main(int argc, char *argv[])
                     << " | anderson " << anderson.nStored() << nl;
             }
 
-            cdi.setResidual(resid);
+            cdi.setResidual(resid, stepResid);
 
             // Anderson acceleration of the outer iteration: the sweep above
             // maps (V, c) to new (V, c). The next iteration starts from the
@@ -388,7 +395,13 @@ int main(int argc, char *argv[])
                 << " I = " << externalCurrent(dt) << " A";
         }
         Info<< ", clock = " << runTime.elapsedClockTime() << " s"
-            << ", converged = " << label(cdi.converged()) << nl << endl;
+            << ", converged = " << label(cdi.converged());
+        if (cdi.stepTol() > 0)
+        {
+            Info<< ", stepResidual = " << cdi.stepResidual()
+                << ", refine = " << cdi.refine();
+        }
+        Info<< nl << endl;
 
         runTime.write();
     }

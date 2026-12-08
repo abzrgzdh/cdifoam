@@ -199,8 +199,8 @@ so a restart needs nothing else. `uncharged(c)` solves `w e^{-E/w} = c`, which i
 
 ### Convergence of the outer iterations
 
-Every time step iterates V, c and the electrode potential until the largest change of an iteration is
-below `outerTol`. The external current is the increment of the stored charge over the step,
+Every time step iterates V, c and the electrode potential until the largest change of an iteration, relative
+to `c0` and `V_T`, is below `outerTol`. The external current is the increment of the stored charge over the step,
 `I = -W sum 2F p_m (q - qOld)/dt`: an error `dV` of the electrode potential left in `q` is an error
 `C dV/dt` of the current (`C` the capacitance of the cell, 31 F at 1 V in `nordstrand2021`) of this step and,
 because `qOld` of the next step carries it, one of the opposite sign in the next. With `dV` of `outerTol`
@@ -208,12 +208,21 @@ times `V_T`, 1e-4 V_T, that is 50 uA at `dt` = 1.7 s, 8 % of a current that has 
 of outer iterations alternates between 3 and 4 the current alternates between two values (period 2),
 while `Sigma`, `Gamma` and the salt balance are not affected.
 
-`outerScaling stepChange` measures the change of an iteration against the change made by the time step,
-`scaleV = min(V_T, max(max|V - VStart|, stepFloor V_T))` and in the same way for c (with `c0`) and the
-electrode potential, so that the tolerance is relative to the increments that are differentiated; where
-the step changes by a large part of `V_T` or `c0` nothing changes, and the iteration stops at a tolerance of
-`outerTol stepFloor V_T` (1e-6 V_T for the defaults) at most. `outerScaling absolute` (default) is the
-former criterion.
+Measuring every iteration against the change made by the time step does not work as the stopping
+criterion: with `dt` = 0.4 s the step changes little from the start, the tolerance becomes 10 to 100 times
+tighter than `outerTol`, and where the iteration converges slowly (ion starvation, contraction about
+0.7 to 0.97 per iteration) every step reaches `nOuter`: a run with that criterion needed 43 outer iterations per step
+against 11 and was 4 times slower. `outerTol` therefore stays the stopping criterion, and a bounded
+refinement follows it:
+
+    stepTol 1e-4;  stepFloor 1e-2;  nRefine 4;  refineRatio 0.8;
+
+Once `outerTol` is met, up to `nRefine` more iterations are made until the change of an iteration is below
+`stepTol` times the change made by the time step, `scale = min(V_T, max(max|V - VStart|, stepFloor V_T))` and in the
+same way for c (with `c0`) and the electrode potential. The refinement is abandoned as soon as the residual
+falls slower than `refineRatio` per iteration, so it costs nothing where the iteration is slow, and about 2
+iterations late in the charge, where the contraction is about 0.1 per iteration and the current is small.
+`stepTol` 0 (default) is no refinement. The log line of a step ends with `stepResidual` and `refine`.
 
 ### How the planned models fit the same contract
 
@@ -269,7 +278,7 @@ model: they meet only in the scalars `phiE` and `I`.
 
 `tutorials/hemmatifar2015` uses `modifiedDonnan` (`Cm`, `muAtt`), `tutorials/nordstrand2021` `improvedModifiedDonnan` (`Cm0`, `E`, `alpha`).
 | `constant/circuitProperties` | `externalCircuit`, `<circuit>Coeffs` |
-| `system/fvSolution` | linear solvers, `CDI { nOuter outerTol andersonDepth outerScaling stepFloor ... }` |
+| `system/fvSolution` | linear solvers, `CDI { nOuter outerTol andersonDepth stepTol stepFloor nRefine refineRatio ... }` |
 
 Every cell must be in exactly one zone; the zone named in `edlProperties` must have a positive
 `microporosity` and no other zone may have one.

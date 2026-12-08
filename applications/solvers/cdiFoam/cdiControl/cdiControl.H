@@ -38,13 +38,18 @@ Description
         nOuter          30;     // max outer iterations per time step
         outerTol        1e-6;   // max change of c/c0 and V/VT between two
                                 // outer iterations
-        // optional: scale of that change. absolute (default): c0 and VT.
-        // stepChange: the change of c, V and phiE during this time step, but
-        // not more than c0, VT and not less than stepFloor times them, so
-        // that the error of the increments of a quantity that changes slowly
-        // (the current: dq/dt) is small relative to them
-        outerScaling    stepChange;
-        stepFloor       1e-2;   // lower bound of that scale [c0, VT]
+        // optional refinement (default stepTol 0 = off): once outerTol is
+        // met, up to nRefine more iterations until the change of an
+        // iteration is below stepTol times the change made by this time
+        // step (but not less than stepFloor c0, stepFloor VT), as long as
+        // the residual still falls faster than refineRatio per iteration.
+        // The external current is the increment of q over the step: an error
+        // of V that outerTol allows is a large relative error of it once it
+        // has decayed
+        stepTol         1e-4;
+        stepFloor       1e-2;
+        nRefine         4;
+        refineRatio     0.8;
         andersonDepth   5;      // Anderson acceleration of the outer
                                 // iteration: number of previous iterations
                                 // used (0 = off)
@@ -67,7 +72,7 @@ Description
         while (cdi.outerLoop())     // outer iterations of this time step
         {
             ...
-            cdi.setResidual(resid); // sets converged() if resid < outerTol
+            cdi.setResidual(resid, stepResid); // sets converged()
         }
     }
     \endverbatim
@@ -105,12 +110,22 @@ class cdiControl
         //- Convergence tolerance of the outer iterations
         scalar outerTol_;
 
-        //- Scale the outer residual by the change of the time step
-        //  (outerScaling stepChange) instead of c0 and V_T
-        bool stepScaled_;
+        //- Warning about the removed entry outerScaling issued
+        bool warnedOuterScaling_;
 
-        //- Lower bound of the step-change scale in units of c0 and V_T
+        //- Refinement tolerance relative to the change made by the time step
+        //  (0 = no refinement)
+        scalar stepTol_;
+
+        //- Lower bound of that change in units of c0 and V_T
         scalar stepFloor_;
+
+        //- Maximum number of refinement iterations after outerTol is met
+        label nRefine_;
+
+        //- Refine only while the step residual falls faster than this
+        //  factor per iteration
+        scalar refineRatio_;
 
         //- Depth of the Anderson acceleration (0 = off)
         label andersonDepth_;
@@ -126,6 +141,12 @@ class cdiControl
 
         //- Residual of the last outer iteration
         scalar residual_;
+
+        //- Residual relative to the change of the time step of the last
+        //  iteration, of the one before, and number of refinement iterations
+        scalar stepResidual_;
+        scalar prevStepResidual_;
+        label refine_;
 
         //- Has the residual of the last outer iteration met outerTol?
         bool converged_;
@@ -190,16 +211,29 @@ public:
                 return outerTol_;
             }
 
-            //- Is the outer residual scaled by the change of the time step?
-            bool stepScaled() const
+            //- Refinement tolerance relative to the change of the time step
+            //  (0 = no refinement)
+            scalar stepTol() const
             {
-                return stepScaled_;
+                return stepTol_;
             }
 
-            //- Lower bound of that scale in units of c0 and V_T
+            //- Lower bound of that change in units of c0 and V_T
             scalar stepFloor() const
             {
                 return stepFloor_;
+            }
+
+            //- Residual relative to the change of the time step, last iteration
+            scalar stepResidual() const
+            {
+                return stepResidual_;
+            }
+
+            //- Refinement iterations of this time step after outerTol was met
+            label refine() const
+            {
+                return refine_;
             }
 
             //- Depth of the Anderson acceleration (0 = off)
@@ -244,8 +278,15 @@ public:
             bool outerLoop();
 
             //- Store the residual of the outer iteration just completed
-            //  and set converged() if it is below outerTol
-            void setResidual(const scalar residual);
+            //  and set converged() if it is below outerTol and, with
+            //  stepTol > 0, the refinement is done: stepResidual is below
+            //  stepTol, or nRefine refinement iterations were made, or
+            //  stepResidual falls slower than refineRatio per iteration
+            void setResidual
+            (
+                const scalar residual,
+                const scalar stepResidual = 0
+            );
 };
 
 

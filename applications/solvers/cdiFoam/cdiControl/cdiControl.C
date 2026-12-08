@@ -44,26 +44,20 @@ bool Foam::cdiControl::read()
 
     nOuter_ = dict.getOrDefault<label>("nOuter", 30);
     outerTol_ = dict.getOrDefault<scalar>("outerTol", 1e-6);
+    if (dict.found("outerScaling") && !warnedOuterScaling_)
     {
-        const word scaling(dict.getOrDefault<word>("outerScaling", "absolute"));
+        warnedOuterScaling_ = true;
 
-        if (scaling == "absolute")
-        {
-            stepScaled_ = false;
-        }
-        else if (scaling == "stepChange")
-        {
-            stepScaled_ = true;
-        }
-        else
-        {
-            FatalIOErrorInFunction(dict)
-                << "outerScaling must be absolute or stepChange, not "
-                << scaling
-                << exit(FatalIOError);
-        }
+        WarningInFunction
+            << "outerScaling is ignored: it was replaced by the refinement "
+            << "entries stepTol, stepFloor, nRefine and refineRatio (see "
+            << "cdiControl.H); outerTol is measured against c0 and V_T"
+            << endl;
     }
+    stepTol_ = dict.getOrDefault<scalar>("stepTol", 0);
     stepFloor_ = dict.getOrDefault<scalar>("stepFloor", 1e-2);
+    nRefine_ = dict.getOrDefault<label>("nRefine", 4);
+    refineRatio_ = dict.getOrDefault<scalar>("refineRatio", 0.8);
     andersonDepth_ = dict.getOrDefault<label>("andersonDepth", 0);
     outerVerbose_ = dict.getOrDefault<labelList>("outerVerbose", labelList());
     deltaTSchedule_ = dict.getOrDefault<List<Tuple2<scalar, scalar>>>
@@ -111,6 +105,14 @@ bool Foam::cdiControl::read()
             << exit(FatalIOError);
     }
 
+    if (stepTol_ < 0 || nRefine_ < 0 || refineRatio_ <= 0 || refineRatio_ > 1)
+    {
+        FatalIOErrorInFunction(dict)
+            << "stepTol and nRefine must not be negative and refineRatio "
+            << "must be in (0, 1]: " << stepTol_ << ", " << nRefine_ << ", "
+            << refineRatio_
+            << exit(FatalIOError);
+    }
     if (stepFloor_ <= 0 || stepFloor_ > 1)
     {
         FatalIOErrorInFunction(dict)
@@ -141,24 +143,33 @@ Foam::cdiControl::cdiControl(fvMesh& mesh, const word& dictName)
     solutionControl(mesh, dictName),
     nOuter_(30),
     outerTol_(1e-6),
-    stepScaled_(false),
+    warnedOuterScaling_(false),
+    stepTol_(0),
     stepFloor_(1e-2),
+    nRefine_(4),
+    refineRatio_(0.8),
     andersonDepth_(0),
     outerVerbose_(),
     deltaTSchedule_(),
     outerIter_(0),
     residual_(GREAT),
+    stepResidual_(GREAT),
+    prevStepResidual_(GREAT),
+    refine_(0),
     converged_(false)
 {
     read();
 
     Info<< nl << algorithmName_ << ": nOuter = " << nOuter_
-        << ", outerTol = " << outerTol_
-        << " (scaled by "
-        << (stepScaled_ ? "the change of the time step, at least " : "c0, VT")
-        << (stepScaled_ ? Foam::name(stepFloor_) + " of them" : "")
-        << ")"
-        << ", andersonDepth = " << andersonDepth_;
+        << ", outerTol = " << outerTol_;
+    if (stepTol_ > 0)
+    {
+        Info<< " (then up to " << nRefine_ << " iterations to stepTol = "
+            << stepTol_ << " of the change of the time step, at least "
+            << stepFloor_ << " of c0, VT, while the residual falls faster "
+            << "than " << refineRatio_ << " per iteration)";
+    }
+    Info<< ", andersonDepth = " << andersonDepth_;
 
     if (!outerVerbose_.empty())
     {
@@ -217,6 +228,9 @@ bool Foam::cdiControl::loop()
 
         outerIter_ = 0;
         residual_ = GREAT;
+        stepResidual_ = GREAT;
+        prevStepResidual_ = GREAT;
+        refine_ = 0;
         converged_ = false;
 
         if (!deltaTSchedule_.empty())
@@ -252,10 +266,36 @@ bool Foam::cdiControl::outerLoop()
 }
 
 
-void Foam::cdiControl::setResidual(const scalar residual)
+void Foam::cdiControl::setResidual
+(
+    const scalar residual,
+    const scalar stepResidual
+)
 {
     residual_ = residual;
-    converged_ = (residual < outerTol_);
+    stepResidual_ = stepResidual;
+
+    if (residual >= outerTol_)
+    {
+        converged_ = false;
+    }
+    else if
+    (
+        stepTol_ <= 0
+     || stepResidual < stepTol_            // refined
+     || refine_ >= nRefine_                // budget used up
+     || stepResidual > refineRatio_*prevStepResidual_   // not contracting
+    )
+    {
+        converged_ = true;
+    }
+    else
+    {
+        ++refine_;
+        converged_ = false;
+    }
+
+    prevStepResidual_ = stepResidual;
 }
 
 
