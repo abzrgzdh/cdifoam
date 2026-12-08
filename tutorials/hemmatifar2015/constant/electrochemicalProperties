@@ -1,0 +1,27 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  8
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      electrochemicalProperties;
+}
+
+// Electrode voltage [V] = [1 2 -3 0 0 -1 0]
+VE      0.5;
+
+// Thermal voltage [V]
+VT      25.85e-3;
+
+// Stern-layer volumetric capacitance [F/m^3] = [-1 -5 4 0 0 2 0]
+Cm      150e6;
+
+// Non-electrostatic adsorption parameter
+Mu      1.5;

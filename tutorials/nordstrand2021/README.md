@@ -128,8 +128,24 @@ results for the dots are preliminary (the charge efficiency of the dots is not m
 equilibrium) and are listed in `constant/edlProperties`.
 
 The current of the late charge showed a period-2 oscillation (7 % at t* = 14, outer iterations 3, 4, 3, 4 ...) from
-`outerTol` 1e-4 measured against `V_T`; `outerScaling stepChange` in `system/fvSolution` is the remedy
-(`doc/formulation.md`, convergence of the outer iterations).
+`outerTol` 1e-4 measured against `V_T`. The remedy is the refinement of `system/fvSolution` (`stepTol`, `nRefine`:
+`doc/formulation.md`, convergence of the outer iterations). A first version of it, a stopping criterion relative to
+the change of the time step, made 75 % of the steps of a run reach `nOuter` 50 (43 iterations per step on average
+against 11: 7.7 h for 18.8 % of the charge instead of about 2.3 h) and was replaced.
+
+## Second run: the refit for pm = 0.3
+
+`Cm0` 1.422e8, `E` 40.41, `alpha` 269.4, `pm` 0.3, run with the stopping criterion above (interrupted at t* = 2.7):
+
+| | experiment | Table 1 | refit, pm 0.3 |
+|---|---|---|---|
+| lowest effluent c/c0 (1 V) | 0.372 (t* 0.55) | 0.186 (t* 0.60) | 0.213 (t* 0.65) |
+| c/c0 at t* = 1.5 | about 0.45 | 0.409 | 0.425 |
+| Gamma at t* = 1 [mg/g] | | 4.02 | 3.87 |
+
+The refit of the equilibrium moves the lowest concentration only from 0.19 to 0.21: with `pm` = 0.3 it is the early
+transient, not the equilibrium adsorption, that is too fast (at t* = 0.25 the effluent is 0.58 against 0.49 for Table 1,
+the experiment is above both). The paper needs a larger `pm` for it (its Fig. 5A).
 
 ## Checking the results
 

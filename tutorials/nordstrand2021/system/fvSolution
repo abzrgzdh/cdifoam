@@ -40,15 +40,20 @@ CDI
 {
     nOuter      50;      // max outer iterations per time step
     outerTol    1e-4;    // max change of c/c0 and V/VT between two outer iterations
-    // ... measured against the change of c, V and phiE during the time step
-    // (but not more than c0, VT and not less than stepFloor times them), not
-    // against c0 and VT alone: the current is the increment of the charge over
-    // the step, and with the absolute scale its error grows as the current
-    // decays (a period-2 oscillation of 7 % at the end of the charge, with
-    // outer iterations 3, 4, 3, 4 ... stopping just below outerTol). Costs
-    // about 2 more outer iterations per step late in the charge and discharge.
-    outerScaling  stepChange;
+    // Refinement once outerTol is met: up to nRefine more iterations until the
+    // change of an iteration is below stepTol times the change made by this time
+    // step (but not less than stepFloor times c0, VT), and only while the
+    // residual still falls faster than refineRatio per iteration. The current is
+    // the increment of the charge over the step: with outerTol alone its error
+    // grows as the current decays (a period-2 oscillation of 7 % at the end of the
+    // charge, outer iterations 3, 4, 3, 4 ...). It costs about 2 iterations per
+    // step late in the charge and discharge and none where the iteration
+    // converges slowly (ion starvation: a tolerance relative to the step there
+    // made every step reach nOuter, 4 times the cost).
+    stepTol       1e-4;
     stepFloor     1e-2;
+    nRefine       4;
+    refineRatio   0.8;
 
     // Anderson acceleration of the outer iteration: number of previous outer
     // iterations used to extrapolate V and c (0 = off). The plain iteration
