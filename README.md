@@ -15,7 +15,7 @@ flow-between cell with modified-Donnan (mD) micropores, after
 
 ## Model in short
 
-Several regions (free liquid, porous electrodes), each its own mesh, coupled at their interfaces by the
+Several regions of three types (spacer, electrode, membrane), each its own mesh, coupled at their interfaces by the
 boundary condition `cdiCoupled`. In every region and for every species `i` of the electrolyte:
 
 | field | meaning |
@@ -33,7 +33,7 @@ boundary condition `cdiCoupled`. In every region and for every species `i` of th
   of every electrode (`constant/<region>/edlProperties`; now `modifiedDonnan` for any valences and asymmetric electrolytes).
 - The external circuit is a run-time selectable `externalCircuit` (`constant/circuitProperties`; now `voltageSource`
   between two electrodes: `V_cell = Vext - Rc I`, isolated cell) solved inside the outer iteration by Newton steps.
-- Time stepping: fully coupled outer iteration per time step, no under-relaxation (see `CDI` in `system/cdiControlDict`).
+- Time stepping: fully coupled outer iteration per time step, no under-relaxation (see `CDI` in the global `system/fvSolution`).
 - The flow is not solved: `phi` is read from the time directories (`initializeVelocity` writes a Poiseuille flow).
 
 Post-processing is done by the function object `cdiDiagnostics` (library `cdiFunctionObjects`, called from `controlDict`):

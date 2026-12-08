@@ -1,14 +1,14 @@
 # Formulation of cdiFoam and its interfaces
 
 cdiFoam solves the transport of **any number of ionic species** in **any number of coupled
-regions** (free liquid, porous electrodes; membranes are planned). What differs between
+regions** of three types (spacer, electrode; membrane is planned). What differs between
 cases and models is behind run-time selectable interfaces or in dictionaries; the solver
 itself does not know the species, their valences, the double layer or the circuit:
 
 | what varies | where | interface |
 |-------------|-------|-----------|
 | species, valences `z_i`, diffusivities `D_i`, reference concentrations | `constant/electrolyteProperties` | `electrolyte` |
-| regions and their kind (`liquid`, `electrode`) | `constant/regionProperties`, meshes `constant/<region>/polyMesh` | `cdiRegion` (solver) |
+| regions and their type (`spacer`, `electrode`, `membrane`) | `constant/regionProperties`, meshes `constant/<region>/polyMesh` | `cdiRegion` (solver) |
 | porosity, `D_e/D`, microporosity of a region | `constant/<region>/porousProperties` | `regionCoefficients` (fields `eps`, `mic`, `Df`) |
 | how the micropores / double layers store ions and charge | `constant/<region>/edlProperties` | `edlModel` |
 | how the potentials of the electrodes are set | `constant/circuitProperties` | `externalCircuit` |
@@ -39,6 +39,31 @@ sections 2.1, 2.2 and Table 1), generalised from `i = +-1` to any species `i`. T
 | `C_m` | `Cm` | volumetric capacitance of the micropores [F/m3] |
 | `2 q_m = c_m+ - c_m-` | `2 qm`, `qm = (1/2) sum_i z_i c_m,i` | net charge density of the micropores |
 | `V_cell = 2 phi_e`, `V_ext`, `R_c`, `I_ext` | `phiS` of the terminals, `Vext`, `Rc`, `I` | circuit |
+
+## Region types
+
+| type | what it is | models |
+|------|------------|--------|
+| `spacer` | free liquid between the electrodes; `eps = 1` if open, `eps < 1` and `D_e/D < 1` if porous | none (`mic = 0`) |
+| `electrode` | porous conductor: macropores carry the ions, micropores store ions and charge | `edlModel`, a terminal of the circuit |
+| `membrane` | ion-exchange membrane (*not implemented yet*) | fixed charge, Donnan interfaces |
+
+**A spacer that is partly porous** is two spacer regions with different `porousProperties`
+(split by cellZones); `cdiCoupled` couples them as any pair of regions (flux continuity with
+the two `Df`), and `phi` (the superficial flux of the background flow) is continuous across
+their interface.
+
+**A membrane is not a spacer or an electrode with other numbers.** Inside it the same
+transport equations hold (`(S_i)` with the porosity and diffusivity of the membrane, `mic = 0`,
+no circuit), but (1) the fixed charge `X` of the membrane enters the electroneutrality,
+`sum_i z_i c_i + X = 0` (so `neutralise` needs `X`, and the initial state is the Donnan
+equilibrium), and (2) at an interface with a solution the concentrations and the potential
+jump by the Donnan equilibrium, `c_i^mem = c_i^sol exp(-z_i dphi_D/V_T + mu_att,i)` with `dphi_D` from
+the electroneutrality of the membrane: the continuity that `cdiCoupled` enforces is replaced by
+a partition (concentration jump) and a potential jump, with the flux still continuous. The
+micropore closure of an electrode is the same Donnan equilibrium, only inside one cell instead
+of across an interface. The membrane will therefore be a region type with `fixedCharge` in its
+`porousProperties` and a Donnan interface condition derived from `cdiCoupled`.
 
 ## 1. The equations
 
@@ -102,7 +127,7 @@ solver; `phi` of the two sides of an interface must be equal and opposite.
 ## 2. Time discretisation and the outer loop
 
 Euler implicit, fully coupled over all regions: an outer (Picard) iteration inside each time
-step with no under-relaxation (`system/cdiControlDict`, `CDI { nOuter outerTol andersonDepth }`).
+step with no under-relaxation (global `system/fvSolution`, `CDI { nOuter outerTol andersonDepth }`).
 One outer iteration:
 
 1. in every region: `edl.correct()`, then `(P)` linearised in `V`
@@ -182,19 +207,21 @@ net current through them zero.
 
 | file | contents |
 |------|----------|
-| `constant/regionProperties` | `regions ( liquid (gap) electrode (anode cathode) )` |
+| `constant/regionProperties` | `regions ( spacer (gap) electrode (anode cathode) membrane () )` |
 | `constant/electrolyteProperties` | `VT`, `species { K {z D c0} Cl {z D c0} }` |
 | `constant/cdiProperties` | `W`, `thickness`, `mtot`, `salt { Mw ionsPerUnit }`, `resetV`, `cMin` |
 | `constant/<region>/porousProperties` | `porosity`, `diffusionRatio`, `microporosity` (Table 1) |
 | `constant/<electrode>/edlProperties` | `doubleLayerModel modifiedDonnan; modifiedDonnanCoeffs { Cm muAtt }` |
 | `constant/circuitProperties` | `externalCircuit voltageSource; voltageSourceCoeffs { positive negative Vext Rc }` |
-| `system/cdiControlDict` | `CDI { nOuter outerTol andersonDepth deltaTSchedule outerVerbose }` |
-| `system/<region>/fvSchemes, fvSolution` | per-region (copied from `*.region` by `Allrun.pre`); solvers `"c\..*"` and `V` |
-| `0/<region>/c.<i>, V, VD, phi` | `cdiCoupled` on the interface patches `<region>_to_<region>` |
+| `system/fvSolution` (global) | `CDI { nOuter outerTol andersonDepth deltaTSchedule outerVerbose }` |
+| `system/fvSchemes` (global) | only so that pre-processing of the default region (`checkMesh`, ...) can proceed |
+| `system/<region>/fvSchemes, fvSolution, changeDictionaryDict` | schemes and linear solvers (`"c\..*"`, `V`) of the region; its boundary conditions |
+| `0.orig/c.<i>, V, VD, U` | global initial fields (`".*" calculated`); `splitMeshRegions` splits them into `0/<region>/`, `changeDictionary -region` sets the boundary conditions (`cdiCoupled` on the interface patches `<region>_to_<region>`) |
 
-The meshes are made by `blockMesh` (cellZones `gap`, `anode`, `cathode`) and
-`splitMeshRegions -cellZones -overwrite`, which creates the interface patches
-`<region>_to_<region>` (`mappedWall`).
+The meshes are made as in the cht tutorials of OpenFOAM: `blockMesh` (cellZones `gap`, `anode`,
+`cathode`), `restore0Dir`, `splitMeshRegions -cellZones -overwrite` (splits the fields too and
+creates the interface patches `<region>_to_<region>`, `mappedWall`), `changeDictionary -region`
+for the boundary conditions of every region (`Allrun.pre`).
 
 ## 6. Fields registered by the solver (read by the function objects)
 
