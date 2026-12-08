@@ -43,7 +43,8 @@ Description
     \f]
 
     where U_avg is the mean velocity. The maximum velocity (y = y_c) is
-    therefore 1.5 U_avg. The face flux phi, which is what cdiFoam reads, is
+    therefore 1.5 U_avg. The inlet patch (a fixedValue patch, -inletPatch,
+    default 'inlet') gets the same profile. The face flux phi, which is what cdiFoam reads, is
     written as well. The electrodes of a flow-between cell have no flow: they
     need no phi (cdiFoam takes zero).
 
@@ -80,6 +81,13 @@ int main(int argc, char *argv[])
         "yCentre",
         "scalar",
         "y of the centre plane of the gap [m] (default 0)"
+    );
+
+    argList::addOption
+    (
+        "inletPatch",
+        "word",
+        "Patch with the fully developed profile (default 'inlet')"
     );
 
     argList::addOption
@@ -152,6 +160,33 @@ int main(int argc, char *argv[])
 
     // Update boundary conditions
     U.correctBoundaryConditions();
+
+    // The inlet carries the same profile (a fixedValue patch)
+    {
+        const label inletID = mesh.boundaryMesh().findPatchID
+        (
+            args.getOrDefault<word>("inletPatch", "inlet")
+        );
+
+        if (inletID >= 0)
+        {
+            const vectorField& Cf = mesh.boundary()[inletID].Cf();
+
+            vectorField Uin(Cf.size(), Zero);
+
+            forAll(Cf, facei)
+            {
+                const scalar eta = 2.0*(Cf[facei].y() - yCentre)/H;
+
+                if (mag(eta) <= 1.0 + SMALL)
+                {
+                    Uin[facei] = vector(1.5*Uavg*(1.0 - sqr(eta)), 0, 0);
+                }
+            }
+
+            U.boundaryFieldRef()[inletID] == Uin;
+        }
+    }
 
     // ---------------------------------------------------------
     // Write initialized velocity
