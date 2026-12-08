@@ -109,7 +109,7 @@ int main(int argc, char *argv[])
     #include "setRootCaseLists.H"
     #include "createTime.H"
 
-    // Outer-iteration settings: CDI dictionary of system/cdiControlDict
+    // Outer-iteration settings: CDI dictionary of system/fvSolution
     cdiControl cdi(runTime);
 
     // Acceleration of the outer iteration of every time step

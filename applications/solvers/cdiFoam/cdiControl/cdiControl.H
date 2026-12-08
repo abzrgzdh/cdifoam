@@ -28,7 +28,7 @@ Description
     Control of the outer (Picard / Newton-like) iterations inside every time
     step of cdiFoam, in the manner of simpleControl and pimpleControl. The
     solver has several meshes (regions) and no single fvSolution: the control
-    reads its settings from the "CDI" sub-dictionary of system/cdiControlDict
+    reads its settings from the "CDI" sub-dictionary of system/fvSolution (the global one; the meshes of the regions read system/<region>/fvSolution)
     and re-reads them at every time step, so that they can be changed while
     the case is running (runTimeModifiable).
 
@@ -94,7 +94,7 @@ class cdiControl
         //- The time
         Time& time_;
 
-        //- system/cdiControlDict
+        //- system/fvSolution (the global one; the meshes of the regions read system/<region>/fvSolution)
         IOdictionary dict_;
 
         //- Name of the control sub-dictionary
@@ -142,7 +142,7 @@ protected:
 
     // Protected Member Functions
 
-        //- Read the controls from the "CDI" dictionary of cdiControlDict
+        //- Read the controls from the "CDI" dictionary of fvSolution
         bool read();
 
 

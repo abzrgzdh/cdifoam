@@ -109,7 +109,7 @@ Foam::cdiControl::cdiControl(Time& runTime, const word& dictName)
     (
         IOobject
         (
-            "cdiControlDict",
+            "fvSolution",
             runTime.system(),
             runTime,
             IOobject::MUST_READ_IF_MODIFIED,

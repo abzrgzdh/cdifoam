@@ -92,9 +92,18 @@ const externalCircuit& circuit = circuitPtr();
 
 
 // ---------------------------------------------------------------------------
-// Regions: constant/regionProperties
+// Regions: constant/regionProperties, by type (as chtMultiRegionFoam: fluid
+// and solid regions)
 //
-//     regions ( liquid (gap) electrode (anode cathode) );
+//     regions
+//     (
+//         spacer     (gap)               free liquid, porous or not
+//         electrode  (anode cathode)     porous, micropores, double layer
+//         membrane   ()                  ion-exchange membranes (not yet)
+//     );
+//
+// A spacer that is partly porous is two spacer regions with different
+// porousProperties.
 // ---------------------------------------------------------------------------
 
 Info<< "Reading regionProperties\n" << endl;
@@ -103,7 +112,11 @@ PtrList<cdiRegion> regions;
 {
     const regionProperties rp(runTime);
 
-    const wordList liquidNames(rp.found("liquid") ? rp["liquid"] : wordList());
+    const wordList spacerNames(rp.found("spacer") ? rp["spacer"] : wordList());
+    const wordList membraneNames
+    (
+        rp.found("membrane") ? rp["membrane"] : wordList()
+    );
     const wordList electrodeNames
     (
         rp.found("electrode") ? rp["electrode"] : wordList()
@@ -116,13 +129,24 @@ PtrList<cdiRegion> regions;
             << exit(FatalError);
     }
 
-    regions.setSize(liquidNames.size() + electrodeNames.size());
+    if (!membraneNames.empty())
+    {
+        FatalErrorInFunction
+            << "Membrane regions " << membraneNames << " are not "
+            << "implemented yet: they need the fixed charge in the "
+            << "electroneutrality and the Donnan jumps of c_i and V at "
+            << "their interfaces (a boundary condition derived from "
+            << "cdiCoupled). Use spacer and electrode regions."
+            << exit(FatalError);
+    }
+
+    regions.setSize(spacerNames.size() + electrodeNames.size());
 
     Info<< "Transport coefficients (region: eps, D_e/D, Df, mic):" << endl;
 
     label regioni = 0;
 
-    for (const word& name : liquidNames)
+    for (const word& name : spacerNames)
     {
         regions.set
         (
