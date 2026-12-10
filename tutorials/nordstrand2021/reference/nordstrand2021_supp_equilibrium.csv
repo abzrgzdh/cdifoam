@@ -1,0 +1,9 @@
+# Equilibrium charge and salt adsorption of the experiment (near-equilibrium values after 2 h of charging at 20 mM KCl,
+# 0.42 mL/min) as used by Nordstrand & Dutta, Nano Select 3 (2022) 1021, in the Supplementary Information
+# (CC BY 4.0): S-5 equilibirum_imD/eqData.csv, their digitisation of Fig. 3a of Hemmatifar et al. (2015).
+# V is the cell voltage as digitised (0.393 ... 1.000 V), Sigma in C/g and Gamma in mg/g of the dry mass of both electrodes.
+V,Sigma,Gamma
+0.3930,5.8060,2.8200
+0.6003,10.3055,5.5834
+0.8017,14.9443,10.2224
+1.0003,22.1528,13.6110
