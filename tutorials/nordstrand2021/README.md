@@ -6,12 +6,15 @@ Flow-between CDI cell of Hemmatifar, Stadermann & Santiago, J. Phys. Chem. C **1
 J. Nordstrand, J. Dutta, *A new automated model brings stability to finite-element simulations of
 capacitive deionization*, Nano Select **3** (2022) 1021. Mesh, flow, zones, circuit and scripts are those of
 `../hemmatifar2015`; what differs is `constant/edlProperties` (`doubleLayerModel improvedModifiedDonnan`)
-and the microporosity entries of `constant/transportProperties`.
+and the microporosity entries of `constant/transportProperties`. With `PARAMS=table1` (`pm` 0.3) the transport parameters
+equal those of `../hemmatifar2015`, so that run is the Hemmatifar cell with the imD/SmD double layer: compare it with
+`../hemmatifar2015` (mD) and with the experiment.
 
 ```
 ./Allrun              # mesh, init, charge (14.4 tau = 7010 s), discharge (until 28 tau)
 ./Allrun -parallel    # same, decomposed
 V_CHARGE=0.6 ./Allrun # other cell voltage (0.4, 0.6, 0.8, 1.0 V in the paper); use one case copy per voltage
+PARAMS=table1 ./Allrun   # the electrode parameters of Table 1 of the paper instead (below)
 FLOW=porousElectrode ./Allrun -parallel   # background flow from a porous flow solve (below)
 ./Allclean
 ```
@@ -21,43 +24,58 @@ FLOW=porousElectrode ./Allrun -parallel   # background flow from a porous flow s
     w = c exp(E/w) cosh(x),   q = -w tanh(x),   x = dphi_D/V_T
     phi_S - V = V_T x + (2F/C_m)(-q),   C_m = Cm0 + alpha q^2
 
-| entry (`edlProperties`) | value | paper |
-|---|---|---|
-| `Cm0` | 146e6 F/m3 | Table 1, SmD |
-| `E` | 10 mol/m3 | Table 1, SmD (image-force energy) |
-| `alpha` | 278 F m3/mol2 (= F/(m3 mM2)) | Table 1, SmD; `alpha 0` is the imD model with a constant capacitance |
-| `pm` (`transportProperties`) | 0.3 | Table 1, SmD |
+| entry | delivered | `PARAMS=supp0575` | `PARAMS=table1` |
+|---|---|---|---|
+| `pm` (`transportProperties`) | 0.55 | 0.575 | 0.3 |
+| `Cm0` (`edlProperties`) [F/m3] | 7.132e7 | 6.796e7 | 146e6 |
+| `E` [mol/m3] (image-force energy) | 13.79 | 12.07 | 10 |
+| `alpha` [F m3/mol2] (= F/(m3 mM2)); 0 is the imD model with a constant capacitance | 610.4 | 639 | 278 |
 
-Two things to know about `pm`:
+`pm`, `Cm0`, `E` and `alpha` belong together: the equilibrium charge and adsorption fix the last three for a given `pm` (the
+charge per micropore volume scales with 1/`pm`), so change them together. `PARAMS` writes the four numbers into the dictionaries
+at a fresh start of `./Allrun` (not with `-resume`); `pM = pTot - pm` follows (`pTot` = 0.7), and the electrode
+diffusivity `pM De` with it.
 
-- Table 1 lists `pm` = 0.3 for SmD, and these three numbers belong to it: the equilibrium charge and adsorption
-  fix `Cm0`, `E`, `alpha` for a given `pm` (the charge per micropore volume scales with 1/`pm`). They reproduce
-  Fig. 6 of the paper (see the check values below).
-- The time-series fits of the paper use another `pm` (0.55 in its Fig. 7, from the 0.4 V effluent only; the value of the
-  multi-data fit of Fig. 8 is not given in the text). The matching `Cm0`, `E`, `alpha` for that `pm` are
-  not in the paper (supplementary S2 describes the fitting). If you change `pm`, fit them again;
-  `pM = pTot - pm` follows automatically (`pTot` = 0.7).
+### Where the numbers come from
 
-With `pm` = 0.3 the transport parameters equal those of `../hemmatifar2015`, so the run is the Hemmatifar cell with the
-imD/SmD double layer: compare it with `../hemmatifar2015` (mD) and with the experiment.
+Table 1 of the paper lists SmD with `pm` = 0.3, `Cm0` = 146, `E` = 10, `alpha` = 278. The Supplementary Information
+(COMSOL models, MATLAB scripts and data) shows that these are **not the parameters of the paper's simulations**:
+
+- The numbers of Table 1 are the ones stored in the COMSOL model files (`model_imD.mph`: `pm` 0.3, `E` 10.0924 mM,
+  `C` 145.66 MF/m3, `alpha` 278.78, `w0` 28.50 mM), which every script overwrites before it solves.
+- S-8 (`main.m`, the voltage sweep of Fig. 7) sets `pm = 0.55` and calls `getParsCOMSOL(pm)`, which fits `E`, `C` and
+  `alpha` to the equilibrium data (`eqData.csv`) for that `pm`, then runs the model at 0.4, 0.6, 0.8 and 1 V.
+- S-10 (the multi-voltage fit of Fig. 8) does the same inside `fminbnd` over `pm` in [0.2, 0.6] (`TolX` 1e-2); the
+  trial values it saved (`pm_iterations.mat`) end at 0.575, so the optimum is about 0.57.
+- The `pm` of 0.3 is the Hemmatifar value of the mD model. For imD/SmD the time-dependent data ask for about 0.55-0.575 (the caption of Fig. 7
+  gives 0.55 as the value that the algorithm of Fig. 2 extracted from the 0.4 V effluent).
+
+`./fitEquilibrium.py --method supp --pm 0.55` repeats the fit of `getParsCOMSOL.m` (their equilibrium data,
+`reference/nordstrand2021_supp_equilibrium.csv`; the Donnan potential of each voltage is fixed by the measured charge, `E` by the
+adsorption, `Cm0` and `alpha` by a least-squares line through `Cm` against `q^2`). It gives the delivered numbers; the plain
+`./fitEquilibrium.py` fits `Sigma` and `Gamma` together by relative least squares and gives for `pm` = 0.55 `Cm0` 7.32e7, `E` 9.6,
+`alpha` 528, with a better `Gamma` at 1 V (14.5) and a worse `Sigma` (21.6). The closure cannot follow the
+data at every voltage whatever the parameters: their charge efficiency (0.63, 0.70, 0.89, 0.80) is not monotone.
+
+The closure is monotone for micropore charges below sqrt(`Cm0`/`alpha`) = 342 mol/m3 (326 for `pm` 0.575), which it reaches at a cell
+voltage of about 1.1 V; the solver warns once if a cell needs more. For Table 1 the limit is 725 mol/m3 (about 1.2 V).
 
 ## Equilibrium check values (20 mM KCl, uniform `c` = `c0`, `phi_S - V` = Vext/2)
 
 Solved with the equations above, independently of the C++ code (`plotResults.py`):
 
-| Vext [V] | Sigma_eq [C/g] | Gamma_eq [mg/g] |
-|---|---|---|
-| 0.4 | 6.0 | 3.5 |
-| 0.6 | 10.1 | 6.6 |
-| 0.8 | 15.1 | 10.5 |
-| 1.0 | 22.2 | 15.9 |
+| Vext [V] | Sigma_eq [C/g] | Gamma_eq [mg/g] | | Table 1: Sigma_eq | Gamma_eq | measured Sigma | Gamma |
+|---|---|---|---|---|---|---|---|
+| 0.4 | 6.1 | 2.7 | | 6.0 | 3.5 | 5.8 (0.393 V) | 2.8 |
+| 0.6 | 9.9 | 5.4 | | 10.1 | 6.6 | 10.3 | 5.6 |
+| 0.8 | 14.8 | 9.1 | | 15.1 | 10.5 | 14.9 | 10.2 |
+| 1.0 | 22.5 | 15.0 | | 22.2 | 15.9 | 22.2 | 13.6 |
 
-At 1 V: `dphi_D` = 94.7 mV, micropore charge `q` = -400 mol/m3, charge efficiency 0.93. `Sigma_eq` agrees with the
-charge curve of Fig. 6. The experimental charge of Fig. 7B at 120 min is about 21.5 C/g at 1 V, so the charge
-of 2 h is not quite at equilibrium.
-
-The closure is monotone for micropore charges below sqrt(`Cm0`/`alpha`) = 725 mol/m3 (about 1.2 V cell voltage with these
-parameters); the solver warns once if a cell needs more.
+(left: the delivered set, `pm` 0.55; the measured values are the equilibrium data of the supplementary information).
+At 1 V: `dphi_D` = 78.5 mV, micropore charge `q` = -221 mol/m3, charge efficiency 0.86 (Table 1: 94.7 mV, 400 mol/m3, 0.93; measured
+0.80). `Sigma_eq` agrees with the charge curve of Fig. 6 for both sets, and the adsorption is 10 % (delivered) or 17 % (Table 1)
+above the measured value at 1 V. The experimental charge of 2 h at 1 V is 21.6 C/g and the adsorption 13.2 mg/g, so the
+charge of 2 h is not quite at equilibrium.
 
 ## Flow (`FLOW`, `flow/`)
 
@@ -125,7 +143,7 @@ also needs `pm` near 0.5 to match the lowest effluent concentration (its Fig. 5A
 `./fitEquilibrium.py --pm 0.55` fits `E`, `Cm0` and `alpha` to equilibrium data (default: the digitised dots of Fig. 6,
 `reference/nordstrand2021_fig6_dots.csv`; `--data` for your own) and prints the entries for the dictionaries; the
 results for the dots are preliminary (the charge efficiency of the dots is not monotone, the 1 V point is probably not at
-equilibrium) and are listed in `constant/edlProperties`.
+equilibrium); the sets that go with `pm` 0.55 are in "Model and parameters" above.
 
 The current of the late charge showed a period-2 oscillation (7 % at t* = 14, outer iterations 3, 4, 3, 4 ...) from
 `outerTol` 1e-4 measured against `V_T`. The remedy is the refinement of `system/fvSolution` (`stepTol`, `nRefine`:
@@ -147,13 +165,45 @@ The refit of the equilibrium moves the lowest concentration only from 0.19 to 0.
 transient, not the equilibrium adsorption, that is too fast (at t* = 0.25 the effluent is 0.58 against 0.49 for Table 1,
 the experiment is above both). The paper needs a larger `pm` for it (its Fig. 5A).
 
+## Third run: Table 1, interrupted at 51.5 % of the charge, and what it shows
+
+`pm` 0.3 with Table 1 (1 V), stopped at t* = 7.4 (3610 s). `plotResults.py` before this change printed two failures,
+`Gamma_vol / Gamma_eq` = 0.78 and `Sigma / Sigma_eq` = 0.80 "at the end of the charge". They are not a defect of the
+solver: the script judged any run that had passed half of the charge as a finished charge, and a cell that is half way
+through its charge is below equilibrium (the salt balance, the current and the iteration counts passed). It now reports
+a run that stopped early as such and does not compare it with the equilibrium.
+
+What the run does show, against the measured second cycle of the supplementary information (the experimental `Gamma` is
+computed from the effluent, so the model counterpart is `Gamma_out`, not `Gamma_vol`):
+
+| t* | 0.6 | 1.2 | 2.5 | 3.7 | 4.9 | 6.2 | 7.4 |
+|---|---|---|---|---|---|---|---|
+| `Gamma_out` model / experiment | 1.81 | 1.32 | 1.22 | 1.16 | 1.15 | 1.16 | 1.16 |
+| `Sigma` model / experiment | 1.05 | 0.93 | 0.89 | 0.90 | 0.94 | 0.97 | 1.01 |
+
+and the lowest effluent concentration 0.186 c0 at t* = 0.60 against 0.369 at 0.61 (`Gamma_vol` is 12.5 mg/g, `Gamma_out`
+11.5 and the experiment 9.9 at the end). The charge follows the experiment within 10 %. The adsorption is 16 %
+above it from t* = 2 on, which is the excess of the Table 1 equilibrium (15.9 against 13.6 mg/g, 17 %), and the early
+dip is twice as deep: the micropores take up the salt too fast with `pm` = 0.3 (pM = 0.4, so `pm/pM` = 0.75 against 3.7 for
+`pm` = 0.55, and the diffusivity `pM De` of the electrode is 2.7 times larger). Both are what the change of parameter set
+addresses; whether `pm` = 0.55 reproduces the dip (0.37) is to be seen in the next run (`./Allrun`, the dictionaries as
+delivered).
+
 ## Checking the results
 
 ```
-./plotResults.py                                    # figure + checks against the equilibrium above
+./plotResults.py                                    # figure + checks; compares with the measured effluent, Gamma(t), Sigma(t)
 ./plotResults.py --log log.cdiFoam.adsorption --log log.cdiFoam.desorption
 ./plotResults.py --ref reference/hemmatifar2015_fig4_experiment.csv --save results.png --no-show
 ```
+
+`plotResults.py` compares the end of the charge with the equilibrium of the closure only when the charge was run
+to its end (`--t-charge`, 14.4 tau by default); a run that was stopped earlier is reported with the fraction of the charge it
+reached and compared with the experiment instead (`[INFO]` lines: `Gamma_out`, `Sigma`, lowest effluent concentration; they
+do not decide the `Overall` line). The experiment is `reference/nordstrand2021_supp_experiment.csv` (`--exp`, `--no-exp`):
+effluent concentration, `Gamma(t)` and `Sigma(t)` of the second cycle at 0.4, 0.6, 0.8 and 1 V from the supplementary
+information of the paper, every 20 s. The 2 h values of this cycle are close to, not equal to, the equilibrium dots of Fig. 6
+(`Gamma` 13.2 against 13.6 mg/g at 1 V, 8.8 against 10.2 at 0.8 V).
 
 `reference/hemmatifar2015_fig4_experiment.csv`: normalised effluent concentration of the experiment
 (digitised from Hemmatifar et al., Fig. 4a; the data that Nordstrand & Dutta fit in their Figs. 7-8) against
