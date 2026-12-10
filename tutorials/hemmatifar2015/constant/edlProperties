@@ -23,7 +23,7 @@ electrodeZone       electrode;
 // modifiedDonnan
 doubleLayerModel    modifiedDonnan;
 
-// Hemmatifar et al. (2015): modified Donnan with a Stern layer
+// Reference paper: modified Donnan with a Stern layer
 modifiedDonnanCoeffs
 {
     // Stern-layer (micropore) volumetric capacitance [F/m^3]
@@ -32,5 +32,6 @@ modifiedDonnanCoeffs
     // Non-electrostatic adsorption energy of the ions in the micropores [kT]
     muAtt   1.5;
 }
+
 
 // ************************************************************************* //

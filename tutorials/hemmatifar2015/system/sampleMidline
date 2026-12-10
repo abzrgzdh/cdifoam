@@ -6,7 +6,7 @@
 
   Output: postProcessing/sampleMidline/<time>/midLine_*.xy
   columns: y [m], then the fields in the order of 'fields' below.
-  Compare with Hemmatifar SI Figs. S2, S4, S6  (./plotProfiles.py).
+  Compare with Reference SI Figs. S2, S4, S6  (./plotProfiles.py).
 \*---------------------------------------------------------------------------*/
 
 type            sets;
@@ -36,4 +36,6 @@ sets
     }
 );
 
+
 // ************************************************************************* //
+// vim: ft=foam

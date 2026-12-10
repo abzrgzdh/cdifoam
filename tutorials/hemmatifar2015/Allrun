@@ -21,7 +21,7 @@ export DYLD_LIBRARY_PATH="/opt/scotch/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PAT
 # with the stage it belongs to; the log of the interrupted attempt is kept as
 # log.cdiFoam.<stage>.part<k>. After a clean finish nothing is left to do.
 #
-# Stage end times [s]; tau = Le^2/De = 486.7 s. In Hemmatifar's Fig. 4 the
+# Stage end times [s]; tau = Le^2/De = 486.7 s. In Fig. 4 of the reference paper, the
 # discharge starts at t* = 14.4 (about 2 h) and the plot ends at t* = 28:
 #   T_CHARGE=7010 (14.4 tau)  T_DISCHARGE=13630 (28 tau)  ./Allrun
 

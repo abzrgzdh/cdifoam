@@ -12,4 +12,6 @@ fields  (c);
 operation areaAverage;
 #includeEtc "caseDicts/postProcessing/surfaceFieldValue/patch.cfg"
 
+
 // ************************************************************************* //
+// vim: ft=foam

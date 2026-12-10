@@ -21,7 +21,7 @@ FoamFile
 // voltageSource
 externalCircuit     voltageSource;
 
-// V_cell = Vext - Rc I  (Hemmatifar et al. 2015, Eq. 16); the half cell of
+// V_cell = Vext - Rc I  (Reference paper, Eq. 16); the half cell of
 // the model has the electrode potential phiE = V_cell/2.
 voltageSourceCoeffs
 {
@@ -30,7 +30,7 @@ voltageSourceCoeffs
     Vext    1.0;
 
     // Series (contact) resistance [ohm]. 0 = ideal voltage source.
-    // Hemmatifar et al. (2015), Table 1: 4.7
+    // Reference paper, Table 1: 4.7
     Rc      4.7;
 }
 
