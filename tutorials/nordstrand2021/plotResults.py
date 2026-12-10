@@ -16,6 +16,18 @@ independently of the C++ code.
 A reference CSV has the columns t_star,V0.4,V0.6,V0.8,V1.0 (or just t_star,c_over_c0);
 the column for V_cell = 2*VE is used unless --ref-col names another one.
 
+The measured effluent concentration, Gamma(t) and Sigma(t) of the cell (reference/
+nordstrand2021_supp_experiment.csv, from the Supplementary Information of Nordstrand & Dutta) are compared
+with the run at the time it has reached (the end of the charge, or the last time of a run that was stopped
+earlier) and drawn in the figure; --exp FILE uses another table of the same columns, --no-exp switches this
+off. The experimental Gamma comes from the effluent (Hemmatifar et al., Eq. 21), so the like-for-like
+model quantity is Gamma_out, not the volume integral Gamma_vol.
+
+The comparison with the equilibrium of the closure (Gamma/Gamma_eq, Sigma/Sigma_eq at the end of the charge)
+is only made when the charge has been run to its end (t_charge, 14.4 tau by default; --t-charge). A run that
+was stopped earlier cannot be at equilibrium: it is reported as such, with the comparison with the
+experiment, and the end-of-charge items are not judged.
+
 Columns of cdiDiagnostics.dat:
     time  c_out_flux/c0  c_out_area/c0  Gamma_vol  Gamma_out  Gamma_inv
     Sigma  I_ext  phiE  balance  nIter  residual
@@ -66,7 +78,6 @@ def case_parameters(case, args):
         alpha=read_entry(edl, "alpha", 0.0),
         De=read_entry(tp, "De", 0.95e-9),
         pm=read_entry(tp, "pm", 0.3),
-        pM=read_entry(tp, "pM", 0.4),
         c0=read_entry(tp, "c0", 20.0),
         W=read_entry(tp, "W", 0.02),
         mtot=read_entry(tp, "mtot", 1.42e-3),
@@ -80,6 +91,7 @@ def case_parameters(case, args):
         if v is not None:
             p[k] = v
     p["tau"] = p["Le"] ** 2 / p["De"]
+    p["pM"] = read_entry(tp, "pTot", 0.7) - p["pm"]       # pM of transportProperties is the expression pTot - pm
     return p
 
 
@@ -258,6 +270,10 @@ def main():
     ap.add_argument("--seconds", action="store_true", help="plot against t [s] instead of t* = t De/Le^2")
     ap.add_argument("--ref", action="append", default=[], help="reference CSV to overlay on the effluent plot (repeatable)")
     ap.add_argument("--ref-col", default=None, help="column of the reference CSV (default V<2*VE>, e.g. V1.0)")
+    ap.add_argument("--exp", default=None,
+                    help="measured effluent, Gamma(t), Sigma(t): CSV with columns t [s], c_V<V>, Gamma_V<V>, Sigma_V<V> "
+                         "(default: reference/nordstrand2021_supp_experiment.csv)")
+    ap.add_argument("--no-exp", action="store_true", help="no comparison with the measured time series")
     ap.add_argument("--save", default=None, help="write the figure to this file")
     ap.add_argument("--no-show", action="store_true", help="do not open a window")
     args = ap.parse_args()
@@ -288,6 +304,17 @@ def main():
         d["gamma_inv"] = 2 * d["gamma_inv"]
         d["balance"] = d["gamma_vol"] + d["gamma_inv"] - d["gamma_out"]
     eq = imd_equilibrium(p, p["VE"])
+
+    exp = None                                  # measured time series at V_cell = 2 VE: t, c/c0, Gamma, Sigma
+    exp_path = Path(args.exp) if args.exp else Path(__file__).resolve().parent / "reference/nordstrand2021_supp_experiment.csv"
+    if not args.no_exp and exp_path.is_file():
+        en, et = read_table(exp_path)
+        vtag = f"V{2 * p['VE']:.1f}"
+        if all(f"{k}_{vtag}" in en for k in ("c", "Gamma", "Sigma")):
+            exp = dict(path=exp_path, tag=vtag, t=et[:, 0],
+                       **{k: et[:, en.index(f"{k}_{vtag}")] for k in ("c", "Gamma", "Sigma")})
+        elif args.exp:
+            sys.exit(f"{exp_path}: no columns c_{vtag}, Gamma_{vtag}, Sigma_{vtag}")
 
     scale = 1.0 if args.seconds else 1.0 / p["tau"]
     xlabel = "t [s]" if args.seconds else r"$t^* = t\,D_e/L_e^2$"
@@ -368,7 +395,19 @@ def main():
         print("[ -- ] outer iterations: pass the solver log(s) with --log to check them")
 
     i_end = np.searchsorted(d["t"], t_charge, side="right") - 1
-    if i_end >= 0 and d["t"][-1] >= 0.5 * t_charge:
+    t_last = d["t"][-1]
+    # the charge has been run to its end: the discharge run has started (restart) or the last time is t_charge
+    # (one time step of tolerance). Before that the cell is not at equilibrium and Gamma/Gamma_eq, Sigma/Sigma_eq
+    # below 1 say nothing about the model
+    charge_done = d["restart"] is not None or t_last >= t_charge - 2.0
+    if i_end >= 0 and not charge_done:
+        print(f"\nthe run stopped at t = {t_last:.0f} s = {t_last / p['tau']:.1f} tau, {100 * t_last / t_charge:.1f} % of the "
+              f"charge (t_charge = {t_charge:.0f} s = {t_charge / p['tau']:.1f} tau):")
+        print(f"[ -- ] end of charge: not reached, the comparison with the equilibrium of the closure "
+              f"(Gamma_eq = {eq['gamma']:.2f} mg/g, Sigma_eq = {eq['sigma']:.2f} C/g) is not made")
+        print(f"       now Gamma_vol = {d['gamma_vol'][-1]:.2f} mg/g, Sigma = {d['sigma'][-1]:.2f} C/g, "
+              f"charge efficiency {eff[-1]:.3f} (closure {eq['eff']:.3f})")
+    if i_end >= 0 and charge_done:
         if d["first_end"] is not None:            # state just before the restart
             fe = d["first_end"]
             te, g, s = fe["t"], fe["gamma_vol"], fe["sigma"]
@@ -386,12 +425,29 @@ def main():
     if ch.any():
         k = np.argmin(d["c_flux"][ch])
         print(f"\nmin c_out/c0 during charge: {d['c_flux'][ch][k]:.3f} at t* = {d['t'][ch][k]/p['tau']:.2f}")
+        if exp is not None:
+            ke = np.argmin(exp["c"][exp["t"] <= t_charge])
+            print(f"      experiment ({exp['tag']}): {exp['c'][ke]:.3f} at t* = {exp['t'][ke] / p['tau']:.2f}"
+                  f"   (model / experiment = {d['c_flux'][ch][k] / exp['c'][ke]:.2f}; the depth of the dip is set by pm)")
+    if exp is not None and ch.any():
+        tc = min(t_last, t_charge)
+        te = min(tc, exp["t"][-1])
+        gm, gv, sm = at(d, te, "gamma_out"), at(d, te, "gamma_vol"), at(d, te, "sigma")
+        ge, se = np.interp(te, exp["t"], exp["Gamma"]), np.interp(te, exp["t"], exp["Sigma"])
+        print(f"\ncomparison with the experiment ({exp['tag']}, {Path(exp['path']).name}) at t = {te:.0f} s = {te / p['tau']:.1f} tau"
+              f"{'' if charge_done else ' (last time of the run)'}:")
+        print(f"[INFO] Gamma_out: model {gm:.2f} / experiment {ge:.2f} mg/g = {gm / ge:.2f}   (Gamma_vol {gv:.2f}, the salt in the cell, is not measured)")
+        print(f"[INFO] Sigma:     model {sm:.2f} / experiment {se:.2f} C/g  = {sm / se:.2f}")
+        print(f"[INFO] equilibrium of the closure / experiment at the end of the 2 h charge: "
+              f"Gamma {eq['gamma']:.2f} / {exp['Gamma'][-1]:.2f}, Sigma {eq['sigma']:.2f} / {exp['Sigma'][-1]:.2f}"
+              f" (the 2 h values of the second cycle: close to, not the same as, the equilibrium dots of Fig. 6)")
     dis = d["t"] > t_charge
     if dis.any():
         k = np.argmax(d["c_flux"][dis])
         print(f"max c_out/c0 during discharge: {d['c_flux'][dis][k]:.3f} at t* = {d['t'][dis][k]/p['tau']:.2f}")
     print(f"max current {np.max(np.abs(d['I'])):.3f} A (limited by Rc = {p['Rc']} ohm if > 0)")
-    print("\nOverall:", "PASS" if ok else "CHECK THE FAILED ITEMS")
+    print("\nOverall:", "PASS" if ok else "CHECK THE FAILED ITEMS",
+          "" if charge_done or i_end < 0 else "(the charge was not run to its end: the end-of-charge items were not judged)")
 
     # ---- figure -----------------------------------------------------------
     import matplotlib
@@ -415,6 +471,9 @@ def main():
         rx = tab[:, 0] * (p["tau"] if args.seconds else 1.0)
         label = Path(rf).stem.replace("hemmatifar2015_", "").replace("_", " ") + f" ({col})"
         a.plot(rx, tab[:, names.index(col)], marks[n % len(marks)], ms=3, alpha=0.7, label=label)
+    if exp is not None:
+        a.plot(exp["t"] * (1.0 if args.seconds else 1.0 / p["tau"]), exp["c"], "k-", lw=1, alpha=0.6,
+               label=f"experiment ({exp['tag']}, supplementary information)")
     a.axvline(xc, color="gray", ls=":")
     a.set_ylabel(r"$c_{out}/c_0$")
     a.set_title("effluent concentration")
@@ -423,6 +482,8 @@ def main():
     a = ax[1]
     a.plot(x, d["gamma_vol"], label=r"$\Gamma$ (micropores)")
     a.plot(x, d["gamma_out"], "--", label=r"$\Gamma$ (outflow balance)")
+    if exp is not None:
+        a.plot(exp["t"] * (1.0 if args.seconds else 1.0 / p["tau"]), exp["Gamma"], "k-", lw=1, alpha=0.6, label="experiment")
     a.axhline(eq["gamma"], color="gray", ls="-.", lw=1, label="equilibrium of the closure")
     a.axvline(xc, color="gray", ls=":")
     a.set_ylabel("mg/g")
@@ -430,7 +491,9 @@ def main():
     a.legend(loc="center right", fontsize=8)
 
     a = ax[2]
-    a.plot(x, d["sigma"])
+    a.plot(x, d["sigma"], label="model")
+    if exp is not None:
+        a.plot(exp["t"] * (1.0 if args.seconds else 1.0 / p["tau"]), exp["Sigma"], "k-", lw=1, alpha=0.6, label="experiment")
     a.axhline(eq["sigma"], color="gray", ls="-.", lw=1, label="equilibrium of the closure")
     a.axvline(xc, color="gray", ls=":")
     a.set_ylabel("C/g")
