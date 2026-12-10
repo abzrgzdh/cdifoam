@@ -27,6 +27,13 @@ export DYLD_LIBRARY_PATH="/opt/scotch/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PAT
 # with the stage it belongs to; the log of the interrupted attempt is kept as
 # log.cdiFoam.<stage>.part<k>. After a clean finish nothing is left to do.
 #
+# The electrode parameter set (pm of constant/transportProperties and Cm0, E, alpha of
+# constant/edlProperties, which belong together) is that of the dictionaries, the one of the Supplementary
+# Information of Nordstrand & Dutta (pm 0.55). PARAMS overwrites it at a fresh start (README.md):
+#   PARAMS=supp0575 ./Allrun      pm 0.575, the multi-voltage fit of their Fig. 8
+#   PARAMS=supp055 ./Allrun       pm 0.55, their Fig. 7 (the dictionaries as delivered)
+#   PARAMS=table1 ./Allrun        pm 0.3 with Table 1 of the paper (the values of their COMSOL file)
+#
 # Stage end times [s]; tau = Le^2/De = 486.7 s. In Hemmatifar's Fig. 4 the
 # discharge starts at t* = 14.4 (about 2 h) and the plot ends at t* = 28:
 #   T_CHARGE=7010 (14.4 tau)  T_DISCHARGE=13630 (28 tau)  ./Allrun
@@ -51,6 +58,25 @@ setEntry()
 {
     sed -i.bak "s/^\([[:space:]]*\)$2[[:space:]].*/\1$2 $3;/" "$1" \
         && rm -f "$1.bak"
+}
+
+# setParameters <set>: write pm, Cm0, E and alpha of a parameter set (see the header). Not read back
+setParameters()
+{
+    case "$1" in
+        supp055)  p_pm=0.55;  p_Cm0=7.132e7; p_E=13.79; p_alpha=610.4 ;;
+        supp0575) p_pm=0.575; p_Cm0=6.796e7; p_E=12.07; p_alpha=639 ;;
+        table1)   p_pm=0.3;   p_Cm0=146e6;   p_E=10;    p_alpha=278 ;;
+        *)
+            echo "PARAMS = supp055 | supp0575 | table1, not '$1'" 1>&2
+            exit 1
+            ;;
+    esac
+    echo "Parameter set $1: pm = $p_pm, Cm0 = $p_Cm0, E = $p_E, alpha = $p_alpha"
+    setEntry constant/transportProperties pm "$p_pm"
+    setEntry constant/edlProperties Cm0 "$p_Cm0"
+    setEntry constant/edlProperties E "$p_E"
+    setEntry constant/edlProperties alpha "$p_alpha"
 }
 
 # Keep the log of an interrupted attempt of stage <name>: log.cdiFoam.<name> becomes
@@ -109,7 +135,9 @@ if $resume
 then
     tStart=$(latestTime)
     echo "Resuming from the latest time, t = $tStart s"
+    [ -z "${PARAMS:-}" ] || echo "PARAMS is ignored with -resume: the dictionaries keep the parameters of the run"
 else
+    [ -z "${PARAMS:-}" ] || setParameters "$PARAMS" || exit 1
     ./Allrun.pre
     if $parallel
     then

@@ -32,11 +32,13 @@ D               1.9e-09;    // gap: free-solution diffusivity [m2/s]
 De              0.95e-09;   // electrode: diffusivity in the macropores [m2/s] (D/tau, tau = 2)
 pTot            0.7;        // electrode: total porosity
 
-// Microporosity: Table 1 gives 0.3 and the equilibrium parameters of
-// edlProperties belong to it. The paper fits pm to time-series data (0.55 in
-// its Fig. 7, 0.4 V only) and then fits the equilibrium parameters again;
-// those values are not in the paper. pM = pTot - pm follows pm.
-pm              0.3;
+// Microporosity pm. The equilibrium parameters of edlProperties (Cm0, E, alpha) belong to it: the equilibrium
+// charge and adsorption fix them for a given pm, so change both together (./fitEquilibrium.py, or PARAMS of
+// Allrun). 0.55 is the value of the voltage sweep of Fig. 7 in the Supplementary Information of Nordstrand &
+// Dutta (S-8 main.m); their multi-voltage fit of Fig. 8 (S-10) ends at 0.575. The 0.3 of their Table 1 is the
+// pm saved in their COMSOL model file together with stale parameters; their scripts overwrite all four
+// numbers before every run (README.md). pM = pTot - pm follows pm.
+pm              0.55;
 pM              ${{ $pTot - $pm }};
 
 // Every cell must be in exactly one of these cellZones (blockMeshDict).

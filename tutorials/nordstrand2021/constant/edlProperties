@@ -25,29 +25,26 @@ electrodeZone       electrode;
 // charge-dependent Stern capacitance C_m = Cm0 + alpha q^2 (the SmD model).
 doubleLayerModel    improvedModifiedDonnan;
 
-// Nordstrand & Dutta, Nano Select 3 (2022) 1021, Table 1 (SmD), for the
-// microporosity pm = 0.3 of constant/transportProperties. The equilibrium
-// charge and adsorption (Fig. 6) fix these three numbers for a given pm:
-// change pm and they must be fitted again.
-// First run (1 V, these values): Sigma(t* = 14) = 21.8 C/g, Gamma = 15.6 mg/g, the
-// lowest effluent concentration 0.19 c0 (experiment 0.37 c0, Hemmatifar's mD
-// model 0.31) and a desorption peak of 3.5 c0 (2.1, 1.9). These equilibrium
-// parameters give Sigma(V) of Fig. 6 but too much adsorption: Gamma(0.4, 0.6,
-// 0.8, 1 V) = 3.5, 6.6, 10.5, 15.9 mg/g against 2.9, 5.6, 10.3, 13.7 for the
-// dots. ./fitEquilibrium.py fits E, Cm0, alpha to the dots (or to your data)
-// for a given pm, e.g. (preliminary, digitised dots, rms 4-5 %):
-//   pm 0.55:  Cm0 7.32e7,  E 9.6,  alpha 528
-//   pm 0.3:   Cm0 1.42e8,  E 40.4, alpha 269
-// A larger pm raises the lowest effluent concentration (Fig. 5A of the paper).
+// Equilibrium parameters that go with the microporosity pm = 0.55 of constant/transportProperties: the fit of
+// the Supplementary Information of Nordstrand & Dutta, Nano Select 3 (2022) 1021 (getParsCOMSOL.m of S-5, S-8,
+// S-10) to their equilibrium data, reproduced by
+//     ./fitEquilibrium.py --method supp --pm 0.55
+// Other sets (PARAMS of Allrun selects them at the start of a run):
+//     pm 0.575 (Fig. 8):  Cm0 6.796e7, E 12.07, alpha 639
+//     pm 0.3 (Table 1 of the paper, the stale values of their COMSOL file): Cm0 146e6, E 10, alpha 278
+// The closure with these three parameters gives Sigma(0.4, 0.6, 0.8, 1 V) = 6.0, 9.9, 14.8, 22.5 C/g and
+// Gamma = 2.6, 5.4, 9.1, 15.0 mg/g against 5.8, 10.3, 14.9, 22.2 and 2.8, 5.6, 10.2, 13.6 measured (Table 1:
+// Gamma = 3.4, 6.6, 10.5, 15.9). A first run with Table 1 had the lowest effluent concentration 0.19 c0
+// (experiment 0.37) and a desorption peak of 3.5 c0 (2.1): the early transient is too fast with pm = 0.3.
 improvedModifiedDonnanCoeffs
 {
     // Micropore volumetric capacitance at zero charge [F/m^3]
-    Cm0     146e6;
+    Cm0     7.132e7;
     // Image-force energy [mol/m^3] (= mM): mu_att = E/w
-    E       10;
+    E       13.79;
     // Capacitance increase with the charge squared [F m^3/mol^2]
     // (= F/(m^3 mM^2)); 0 gives the imD model with a constant capacitance
-    alpha   278;
+    alpha   610.4;
 }
 
 // ************************************************************************* //
