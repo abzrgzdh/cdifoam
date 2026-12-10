@@ -1,21 +1,9 @@
-/*--------------------------------*-------*----------------------------------*\
-  =========                 |
-  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | Website:  https://openfoam.org
-    \\  /    A nd           | Version:  8
-     \\/     M anipulation  |
-
-Description
-    codedFunctionObject to calculate how far trhough a run the solver is and to
-    print it out to the screen (as a %, with 1dp).
-
-    To use, copy to system folder and add the following to the functions{} subdict
-    of controlDict:
-                #include        "printFracRun"
-Author
-    https://www.cfd-online.com/Forums/members/tobermory.html
-    source: https://www.cfd-online.com/Forums/openfoam-programming-development/238771-print-percentage-through-run-stdout-transient-solvers.html#post813484
-
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2606                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
 \*---------------------------------------------------------------------------*/
 
 func1
