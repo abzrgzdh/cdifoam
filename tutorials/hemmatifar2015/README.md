@@ -19,7 +19,7 @@ Regions are cellZones created in `blockMeshDict` (`gap`, `electrode`);
 no region fields are needed.
 
 Settings worth knowing:
-- `system/myvars.h`: mesh density (`no_x_inlet_outlet`), Courant number `co` (implicit solver; 5-20).
+- `system/caseParameters.H`: mesh density (`no_x_inlet_outlet`), Courant number `co` (implicit solver; 5-20).
 - `constant/transportProperties`: `VT`, the `zones` (porosity, `Deff`, microporosity of `gap` and `electrode`, from Table 1 of the paper), `resetV`, geometry/mass for diagnostics.
 - `constant/edlProperties`: electrode zone, `doubleLayerModel modifiedDonnan` and its `Cm`, `muAtt`.
 - `constant/circuitProperties`: `externalCircuit voltageSource` with `Vext` and `Rc` (default 4.7 ohm, Table 1 of the paper, for the comparison with Fig. 4; 0 = ideal voltage source).
@@ -70,7 +70,7 @@ near-collector state pinned at `cm/c0 ~ 10` and `phi ~ 7 V_T` for t* = 1 ... 4;
 macropore potential back to zero by t* ~ 8.
 The profiles across the cell at x = L/2 are sampled during the run by the function object `sampleMidline` every 30 s of simulated time (`system/sampleMidline`, after `cdiFields`, which provides `cmCounter = w - q = c e^mu exp(dphi_D/V_T)`, valid while charging), also in parallel runs, into `postProcessing/sampleMidline/<time>/` (columns are named in the file name and sorted alphabetically, e.g. `midLine_V_VD_c_cmCounter.xy`).
 The sampling line must not lie on a processor boundary (`x = 62.51 mm` instead of 62.5 mm for a 4-way split).
-Plots use the paper's sign of phi (negative while charging) and the paper's times (discharge: 14 + time after the short circuit); `y_refine 2` in `system/myvars.h` refines the cells in y only.
+Plots use the paper's sign of phi (negative while charging) and the paper's times (discharge: 14 + time after the short circuit); `y_refine 2` in `system/caseParameters.H` refines the cells in y only.
 
 ### Writing and speed
 

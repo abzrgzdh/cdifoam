@@ -14,7 +14,7 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-#include "myvars.h"
+#include "caseParameters.H"
 
 convertToMeters 1e-03;
 he 0.68;

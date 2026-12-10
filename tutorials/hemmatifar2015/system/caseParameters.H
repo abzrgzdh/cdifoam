@@ -1,12 +1,12 @@
-/*--------------------------------*-------*----------------------------------*\
-  =========                 |
-  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | Website:  https://openfoam.org
-    \\  /    A nd           | Version:  8
-     \\/     M anipulation  |
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version: v2606                                 |
+|   \\  /    A nd           | Website: www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
 \*---------------------------------------------------------------------------*/
 
-// Vars for creating mesh in blockMeshDict
+// Geometry, mesh and time-step parameters shared by the case dictionaries
 he 0.68;                        // height of electrode (mm)
 hs  0.4;                        // height of spacer (mm)
 ht #calc "$hs + $he";           // total height (mm)

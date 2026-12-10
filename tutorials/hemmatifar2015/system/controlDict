@@ -14,7 +14,7 @@ FoamFile
     object      controlDict;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
-#include "myvars.h"
+#include "caseParameters.H"
 
 application         cdiFoam;
 
