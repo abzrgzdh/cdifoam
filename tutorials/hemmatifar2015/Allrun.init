@@ -18,6 +18,11 @@ restore0Dir
 # case parameters.
 halfSpacerThickness=$(foamDictionary system/caseParameters.H -entry halfSpacerThickness -value)
 Uavg=$(foamDictionary system/caseParameters.H -entry Uavg -value)
+if [ -z "$halfSpacerThickness" ] || [ -z "$Uavg" ]
+then
+    echo "Cannot read halfSpacerThickness and Uavg from system/caseParameters.H" >&2
+    exit 1
+fi
 H=$(echo "scale=12; 2*$halfSpacerThickness/1000" | bc -l)
 runApplication initializeVelocity -time 0 -H "$H" -Uavg "$Uavg"
 
