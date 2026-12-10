@@ -38,7 +38,7 @@ boundaryField
         type            zeroGradient;
     }
 
-    midPlane
+    middlePlane
     {
         type            fixedValue;
         value           $internalField;

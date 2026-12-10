@@ -17,7 +17,7 @@ FoamFile
 
 // Donnan potential drop of the micropores [V]. Only meaningful in the
 // electrode; the solver keeps it at 0 in the gap.
-dimensions      [1 2 -3 0 0 -1 0];
+dimensions      [1 2 -3 0 0 -1 0]; // [V] (dimEnergy / dimCharge)
 
 internalField   uniform 0;
 
@@ -38,7 +38,7 @@ boundaryField
         type            zeroGradient;
     }
 
-    midPlane
+    middlePlane
     {
         type            zeroGradient;
     }
