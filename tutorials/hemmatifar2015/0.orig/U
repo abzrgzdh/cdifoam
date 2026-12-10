@@ -33,13 +33,23 @@ boundaryField
         // Fully developed parabolic velocity profile
         type            codedFixedValue;
         name            fullyDeveloped;
+        // Pass the shared case parameters into the dynamically
+        // compiled code.
+        codeContext
+        {
+            halfSpacerThickness    $halfSpacerThickness; // [mm]
+            Uavg                   $Uavg;                // [m/s]
+        }
         code
         #{
+            const dictionary& context = this->codeContext();
+
             // blockMeshDict coordinates are converted from [mm] to metres.
             // halfSpacerThickness is the half-gap thickness in [mm].
             // Therefore, we convert it to [m] here.
-            const scalar halfGapThickness($halfSpacerThickness*1e-3);
-            const scalar Uavg($Uavg);
+            const scalar halfGapThickness
+                = context.get<scalar>("halfSpacerThickness") * 1e-3;
+            const scalar Uavg = context.get<scalar>("Uavg");
 
             const vector nX(1, 0, 0); // Unit normal vector along x
             const vector nY(0, 1, 0); // Unit normal vector along y
