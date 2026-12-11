@@ -40,8 +40,9 @@ solvers
 // No under-relaxation, no residualControl, no SIMPLE dictionary.
 CDI
 {
-    nOuter      50;      // max outer iterations per time step
-    outerTol    1e-4;    // max change of c/c0 and V/VT between two outer iterations
+    nOuter      50;     // max outer iterations per time step
+    outerTol    1e-4;   // max change of c/c0 and V/VT between two outer
+                        // iterations
 
     // Anderson acceleration of the outer iteration: number of previous outer
     // iterations used to extrapolate V and c (0 = off). The plain iteration

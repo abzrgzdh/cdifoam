@@ -23,7 +23,7 @@ dimensions      [0 1 -1 0 0 0 0];
 // is Uavg.
 
 // Internal field is filled by initializeVelocity (Allrun.init):
-//   u(y) = 1.5*Uavg*(1 - (y/(L_s/2))^2) in the modelled half-gap, 0 in electrode
+// u(y) = 1.5*Uavg*(1 - (y/(L_s/2))^2) in the modelled half-gap, 0 in electrode
 internalField   uniform (0 0 0);
 
 boundaryField
@@ -94,5 +94,6 @@ boundaryField
         type            empty;
     }
 }
+
 
 // ************************************************************************* //

@@ -29,11 +29,13 @@ func1
         if (startTime == endTime) {
             pctComplete = 100.0;
         } else {
-            pctComplete = 100 * (currentTime - startTime) / (endTime - startTime);
+            pctComplete
+                = 100 * (currentTime - startTime) / (endTime - startTime);
         }
 
         Info<< setprecision(4);
-        Info<< "[printFracRun]: simulation is " << pctComplete << "% complete." << endl;
+        Info<< "[printFracRun]: simulation is "
+            << pctComplete << "% complete." << endl;
     #};
 }
 

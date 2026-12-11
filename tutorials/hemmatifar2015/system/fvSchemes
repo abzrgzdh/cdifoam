@@ -34,8 +34,9 @@ divSchemes
 laplacianSchemes
 {
     default         none;
-    // Harmonic face interpolation of the (discontinuous) diffusivity/conductivity
-    // keeps the gap/electrode interface flux conservative
+    // Harmonic face interpolation of the (discontinuous)
+    // diffusivity/conductivity keeps the gap/electrode interface flux
+    // conservative
     laplacian(Deff,c)   Gauss harmonic corrected;
     laplacian(sigma,V)  Gauss harmonic corrected;
 
