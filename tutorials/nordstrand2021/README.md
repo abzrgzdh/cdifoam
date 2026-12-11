@@ -184,10 +184,56 @@ computed from the effluent, so the model counterpart is `Gamma_out`, not `Gamma_
 and the lowest effluent concentration 0.186 c0 at t* = 0.60 against 0.369 at 0.61 (`Gamma_vol` is 12.5 mg/g, `Gamma_out`
 11.5 and the experiment 9.9 at the end). The charge follows the experiment within 10 %. The adsorption is 16 %
 above it from t* = 2 on, which is the excess of the Table 1 equilibrium (15.9 against 13.6 mg/g, 17 %), and the early
-dip is twice as deep: the micropores take up the salt too fast with `pm` = 0.3 (pM = 0.4, so `pm/pM` = 0.75 against 3.7 for
+dip goes down to half the experimental concentration: the micropores take up the salt too fast with `pm` = 0.3 (pM = 0.4, so `pm/pM` = 0.75 against 3.7 for
 `pm` = 0.55, and the diffusivity `pM De` of the electrode is 2.7 times larger). Both are what the change of parameter set
-addresses; whether `pm` = 0.55 reproduces the dip (0.37) is to be seen in the next run (`./Allrun`, the dictionaries as
-delivered).
+addresses (the full cycles below).
+
+## Full cycles at 1 V: Table 1, an earlier refit, and the delivered set
+
+Three full runs (charge 14.4 tau = 7010 s, discharge to 28 tau, 8 cores, 8 GB, 1.9 h for the last one: charge 1.53 h at 0.81 s per
+step, discharge 0.37 h), against the measured second cycle and, for the effluent, the COMSOL solution of the supplementary
+information (S-10, the last evaluation of the `pm` search, taken as `pm` = 0.575):
+
+| | A: Table 1, `pm` 0.3 | B: refit, `pm` 0.55 (`Cm0` 7.32e7, `E` 9.6, `alpha` 528) | C: delivered, `pm` 0.55 | COMSOL (`pm` 0.575) | experiment |
+|---|---|---|---|---|---|
+| lowest `c_out/c0` (t*) | 0.186 (0.60) | 0.415 (0.54) | 0.428 (0.55) | 0.470 (0.53) | 0.369 (0.61) |
+| `Gamma_out` at 0.5 h, 1 h, 2 h [mg/g] | 7.1, 11.5, 15.5 | 4.7, 7.3, 10.9 | 4.7, 7.3, 11.0 | 4.4, 6.9, 10.4 | 6.1, 9.9, 13.2 |
+| `Sigma` at 0.5 h, 1 h, 2 h [C/g] | 12.4, 17.7, 21.8 | 9.7, 13.0, 17.5 | 10.0, 13.3, 17.8 | | 13.8, 17.6, 21.4 |
+| `c_out/c0` at 7000 s | 0.953 | 0.876 | 0.875 | 0.879 | 0.933 |
+| discharge maximum (s after the switch) | 3.50 (373) | 2.37 (261) | 2.39 (260) | 2.31 (267) | 2.11 (241) |
+
+(`Gamma_out` and the experiment are effluent based; the 2 h column is at 7010 s for the runs and the end of the cumulative data,
+7200 s, for the experiment.)
+
+- **The code reproduces the COMSOL solution.** Run C against their effluent concentration: rms difference 0.014 over the charge
+  (largest -0.043 at 460 s, where the dip is) and 0.022 over the discharge (largest +0.080 at 250 s, at the peak), with `pm` 0.55 against 0.575:
+  the difference in `pm` alone moves the dip in this direction (Fig. 5A of the paper). `PARAMS=supp0575` removes it (below).
+- **`pm` decides the dynamics, the equilibrium parameters hardly.** B and C differ in `E`, `Cm0` and `alpha` by up to 45 %
+  and in no number of the table by more than 3 %, because at 1 V the cell is still far from equilibrium after 2 h
+  (Gamma_vol/Gamma_eq 0.76, Sigma/Sigma_eq 0.79, and the COMSOL solution is at about 0.70): the charge is limited by the
+  diffusion into the electrode and the filling of the micropores (`pM De` of the electrode is 1.4e-10 m2/s), not by the closure.
+- **What neither `pm` reproduces is the experiment.** `pm` 0.3 has the right charge and a too large `Gamma`, a dip that goes down to half the
+  experimental concentration and a discharge peak 1.7 times too high; `pm` 0.55 has the right peak (+13 %) and a dip 16 % too shallow, but the charge and the
+  adsorption are 17 % below the experiment at 2 h and 25 % at 1 h. The COMSOL solution has the same shortfall (its
+  `Gamma_out` at 2 h is 10.4 against 13.2), so it is a property of the model with these parameters and not of this
+  implementation. At the equilibrium the closure is 10 % above the measured `Gamma` (15.0 against 13.6) while the cell
+  reaches 76 % of it: both are in the delivered numbers, not defects of the run.
+- **The plot of a run that is still in its discharge showed the equilibrium at 0 and no experiment.** `constant/circuitProperties`
+  holds `Vext = 0` while the discharge runs, and `plotResults.py` took it as the voltage of the charge. It now takes the voltage
+  of the charge from `log.cdiFoam.adsorption` (or `--log`, or `--VE`) when the dictionary holds 0.
+
+### The same protocol as the supplementary information
+
+Their charge lasts 7500 s (the voltage of `fitData.csv` switches at 7500 s), not the 14.4 tau of the case, and the
+data end at 14400 s. For a comparison on the same terms, the parameters of `PARAMS=supp0575` (their `pm`) and their
+protocol, one case copy per voltage:
+
+    PARAMS=supp0575 T_CHARGE=7500 T_DISCHARGE=14400 V_CHARGE=1.0 ./Allrun -parallel      # also 0.4, 0.6, 0.8
+    ./plotResults.py --log log.cdiFoam.adsorption --log log.cdiFoam.desorption
+
+`plotResults.py` then prints the rms difference of the effluent concentration from their solution (`reference/
+nordstrand2021_supp_model.csv`, the four voltages) over the charge and over the discharge, and the lowest value and the
+discharge maximum of both, as `[INFO]`.
 
 ## Checking the results
 
@@ -200,7 +246,9 @@ delivered).
 `plotResults.py` compares the end of the charge with the equilibrium of the closure only when the charge was run
 to its end (`--t-charge`, 14.4 tau by default); a run that was stopped earlier is reported with the fraction of the charge it
 reached and compared with the experiment instead (`[INFO]` lines: `Gamma_out`, `Sigma`, lowest effluent concentration; they
-do not decide the `Overall` line). The experiment is `reference/nordstrand2021_supp_experiment.csv` (`--exp`, `--no-exp`):
+do not decide the `Overall` line). At the end of the charge the closure's equilibrium is a limit and a direction, not a target: a
+cell must not be above it, and it is either at it or still charging (the last 5 % of the charge rise by more than 0.5 %); how far it has
+got in 14.4 tau is kinetics. The experiment is `reference/nordstrand2021_supp_experiment.csv` (`--exp`, `--no-exp`):
 effluent concentration, `Gamma(t)` and `Sigma(t)` of the second cycle at 0.4, 0.6, 0.8 and 1 V from the supplementary
 information of the paper, every 20 s. The 2 h values of this cycle are close to, not equal to, the equilibrium dots of Fig. 6
 (`Gamma` 13.2 against 13.6 mg/g at 1 V, 8.8 against 10.2 at 0.8 V).
