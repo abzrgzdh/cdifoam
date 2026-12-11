@@ -1,4 +1,4 @@
 cdiDiagnostics/cdiDiagnostics.C
 cdiFields/cdiFields.C
 
-LIB = $(FOAM_USER_LIBBIN)/libcdiFunctionObjects
+LIB = $(FOAM_MODULE_LIBBIN)/libcdiFunctionObjects

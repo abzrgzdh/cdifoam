@@ -8,4 +8,4 @@ externalCircuit/externalCircuit.C
 externalCircuit/externalCircuitNew.C
 externalCircuit/voltageSource/voltageSource.C
 
-LIB = $(FOAM_USER_LIBBIN)/libcdiModels
+LIB = $(FOAM_MODULE_LIBBIN)/libcdiModels
