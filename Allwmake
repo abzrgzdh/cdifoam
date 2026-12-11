@@ -1,17 +1,52 @@
-#!/bin/sh
-cd "${0%/*}" || exit                                # Run from this directory
-#------------------------------------------------------------------------------
-# Build the CDI model and function-object libraries, utilities and solver into
-# $FOAM_USER_LIBBIN / $FOAM_USER_APPBIN.
-# Requires a sourced OpenFOAM (ESI v2606) environment.
-
+#!/usr/bin/env bash
+cd "${0%/*}" || exit 1                         # Run from this directory
 : "${WM_PROJECT_DIR:?OpenFOAM environment is not sourced}"
+if [ -f "${WM_PROJECT_DIR}"/wmake/scripts/AllwmakeParseArguments ]
+then  . "${WM_PROJECT_DIR}"/wmake/scripts/AllwmakeParseArguments
+fi
 
-set -e
+#------------------------------------------------------------------------------
+# Build into FOAM_USER_{APPBIN,LIBBIN} unless otherwise specified with
+# -prefix or FOAM_MODULE_{APPBIN,LIBBIN} env varables.
 
+moduleName="cdifoam"
+case "${FOAM_MODULE_PREFIX:-user}" in
+    false | none)
+        echo "Compilation of $moduleName is disabled (prefix=${FOAM_MODULE_PREFIX})"
+        exit 0
+        ;;
+esac
+
+#------------------------------------------------------------------------------
+
+echo "Starting compilation of $moduleName"
+echo "  OpenFOAM: ${WM_PROJECT_DIR##*/}"
+echo "  Compiler: ${WM_COMPILER:-unknown} ${WM_COMPILER_TYPE:-}"
+echo "  Options:  ${WM_OPTIONS:-unknown}"
+echo "  Prefix:   ${FOAM_MODULE_PREFIX:-default (user)}"
+echo
+
+echo "----"
+wmakeLnInclude -u src/dimensions
 wmake libso src/cdiModels
-wmake libso src/functionObjects/cdiFunctionObjects
-wmake applications/utilities/initializeVelocity
-wmake applications/solvers/cdiFoam
+wmake -all libso src/functionObjects/
+wmake -all applications
+echo "---"
+
+#------------------------------------------------------------------------------
+
+echo
+: ${LOG_FILE:="log.${WM_OPTIONS}"}
+N_ERRORS_1=$(grep -l " Error " ${LOG_FILE} | wc -l)
+N_ERRORS_2=$(grep -l " Stop." ${LOG_FILE} | wc -l)
+if [[ $N_ERRORS_1 -gt 0 ]] || [[ $N_ERRORS_2 -gt 0 ]]
+then
+    echo "Compilation of $moduleName FAILED!" >&2
+    grep -l " Error " ${LOG_FILE}
+    grep -l " Stop." ${LOG_FILE}
+    exit 1
+fi
+
+echo "Compilation of $moduleName succeeded."
 
 #------------------------------------------------------------------------------
