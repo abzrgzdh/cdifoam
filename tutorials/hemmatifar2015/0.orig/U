@@ -1,9 +1,9 @@
-/*---------------------------------------------------------------------------*\
-  =========                 |
-  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | Website:  https://openfoam.org
-    \\  /    A nd           | Version:  8
-     \\/     M anipulation  |
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2606                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
 \*---------------------------------------------------------------------------*/
 FoamFile
 {
@@ -15,16 +15,15 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
+#include        "${FOAM_CASE}/system/caseParameters.H"
+
 dimensions      [0 1 -1 0 0 0 0];
 
-// At the centreline, y = 0, this gives:
-// Umax = 1.5 * 4.38e-4 = 6.57e-4 m/s
-//
-// and the cross-sectional average is:
-// Uavg = 4.38e-4 m/s
+// At the centreline, y = 0, u = 1.5*Uavg; the cross-sectional mean
+// is Uavg.
 
 // Internal field is filled by initializeVelocity (Allrun.init):
-//   u(y) = 1.5*Uavg*(1 - (2y/H)^2) in the gap, 0 in the electrode
+// u(y) = 1.5*Uavg*(1 - (y/(L_s/2))^2) in the modelled half-gap, 0 in electrode
 internalField   uniform (0 0 0);
 
 boundaryField
@@ -34,19 +33,45 @@ boundaryField
         // Fully developed parabolic velocity profile
         type            codedFixedValue;
         name            fullyDeveloped;
+        // Pass the shared case parameters into the dynamically
+        // compiled code.
+        codeContext
+        {
+            halfSpacerThickness    $halfSpacerThickness; // [mm]
+            Uavg                   $Uavg;                // [m/s]
+        }
         code
         #{
-            const vector ctrOfPatch(0, 0, 0);
-            const auto ctrOfFace(this->patch().Cf());
-            const vector nX(1, 0, 0);
-            const vector nY(0, 1, 0);
-            const scalar H(0.8e-3); // full channel height
-            const scalar Uavg(4.38e-4);
-            const scalarField coordY(((ctrOfFace - ctrOfPatch)&nY));
+            const dictionary& context = this->codeContext();
 
-            operator == (1.5*Uavg*(1 - sqr(2*coordY/H))*nX);
+            // blockMeshDict coordinates are converted from [mm] to metres.
+            // halfSpacerThickness is the half-gap thickness in [mm].
+            // Therefore, we convert it to [m] here.
+            const scalar halfGapThickness
+                = context.get<scalar>("halfSpacerThickness") * 1e-3;
+            const scalar Uavg = context.get<scalar>("Uavg");
+
+            const vector nX(1, 0, 0); // Unit normal vector along x
+            const vector nY(0, 1, 0); // Unit normal vector along y
+
+            // Get center of faces of the current (inlet) patch
+            const auto faceCenters(this->patch().Cf());
+
+            // Get y-coordinate of all face centers of current patch
+            const vector inletCenter(0, 0, 0);
+            const scalarField faceYcoordinates
+            (
+                (faceCenters - inletCenter)&nY
+            );
+
+            // Compute the fully-developed parabolic velocity profile and
+            // assign it to the face value.
+            operator ==
+            (
+                1.5*Uavg*(1 - sqr(faceYcoordinates/halfGapThickness))*nX
+            );
         #};
-        value           uniform (4.38e-4 0 0);
+        value           uniform ($Uavg 0 0);
     }
 
     outlet
@@ -59,9 +84,9 @@ boundaryField
         type            noSlip;
     }
 
-    midPlane
+    middlePlane
     {
-        type            zeroGradient; // orig: zeroGradient
+        type            zeroGradient;
     }
 
     frontAndBack
@@ -69,5 +94,6 @@ boundaryField
         type            empty;
     }
 }
+
 
 // ************************************************************************* //

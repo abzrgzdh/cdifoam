@@ -6,16 +6,18 @@
 
   Output: postProcessing/sampleMidline/<time>/midLine_*.xy
   columns: y [m], then the fields in the order of 'fields' below.
-  Compare with Hemmatifar SI Figs. S2, S4, S6  (./plotProfiles.py).
+  Compare with Reference SI Figs. S2, S4, S6  (./plotProfiles.py).
 \*---------------------------------------------------------------------------*/
 
 type            sets;
 libs            (sampling);
-// sampled every 30 s of simulated time (independent of the field write interval)
+// sampled every 30 s of simulated time (independent of the field write
+// interval)
 writeControl    runTime;
 writeInterval   30;
 
-// cellPoint: linear inside the cells (cell = piecewise constant "staircase" profiles)
+// cellPoint: linear inside the cells (cell = piecewise constant "staircase"
+// profiles)
 interpolationScheme cellPoint;
 setFormat       raw;
 
@@ -27,13 +29,16 @@ sets
     {
         type    uniform;
         axis    y;
-        // x = 62.5 mm is exactly a face between processors of a 4-way x decomposition
-        // (points on processor faces are lost); the 10 um offset avoids that.
-        // y: from just above the symmetry plane to just below the collector.
+        // x = 62.5 mm is exactly a face between processors of a 4-way x
+        // decomposition (points on processor faces are lost); the 10 um offset
+        // avoids that. y: from just above the symmetry plane to just below the
+        // collector.
         start   (0.06251 1e-6     0);
         end     (0.06251 1.079e-3 0);
         nPoints 432;
     }
 );
 
+
 // ************************************************************************* //
+// vim: ft=foam

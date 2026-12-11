@@ -1,9 +1,9 @@
-/*---------------------------------------------------------------------------*\
-  =========                 |
-  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \    /   O peration     | Website:  https://openfoam.org
-    \  /    A nd           | Version:  8
-     \/     M anipulation  |
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2606                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
 \*---------------------------------------------------------------------------*/
 FoamFile
 {
@@ -26,7 +26,7 @@ FoamFile
 // Thermal voltage kT/e [V]
 VT              25.85e-3;
 
-// ---- Hemmatifar et al. (2015), Table 1 ------------------------------------ //
+// --- Reference: Table 1 -------------------------------------------------- //
 
 D               1.9e-09;    // gap: free-solution diffusivity [m2/s]
 De              0.95e-09;   // electrode: diffusivity in the macropores [m2/s]
@@ -52,7 +52,7 @@ zones
     }
 }
 
-// ---- cdiFoam options (plain numbers) -------------------------------------- //
+// --- cdiFoam options (plain numbers) ------------------------------------- //
 
 // Start-up: V = phiE - (potential drop of the stored double-layer state) in
 // the electrode. Keep 'true' for charge and discharge.
@@ -63,5 +63,6 @@ thickness       2e-4;       // z-extent of the 2D mesh [m] (blockMeshDict: +-0.1
 c0              20;         // inlet concentration [mol/m^3]
 mtot            1.42e-3;    // dry mass of both electrodes [kg]
 Mw              74.55e-3;   // KCl molar mass [kg/mol]
+
 
 // ************************************************************************* //

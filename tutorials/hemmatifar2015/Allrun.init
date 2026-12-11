@@ -12,9 +12,19 @@ fi
 
 restore0Dir
 
-# Plane Poiseuille profile in the gap zone (mean Uavg, max 1.5*Uavg); also writes phi
-# H = full gap height [m], Uavg = mean velocity [m/s]
-runApplication initializeVelocity -time 0 -H 0.8e-3 -Uavg 4.38e-4
+# Plane Poiseuille profile in the gap zone (mean Uavg, max 1.5*Uavg); also
+# writes phi.
+# Read the half-gap thickness [mm] and mean velocity (Uavg) from the shared
+# case parameters.
+halfSpacerThickness=$(foamDictionary system/caseParameters.H -entry halfSpacerThickness -value)
+Uavg=$(foamDictionary system/caseParameters.H -entry Uavg -value)
+if [ -z "$halfSpacerThickness" ] || [ -z "$Uavg" ]
+then
+    echo "Cannot read halfSpacerThickness and Uavg from system/caseParameters.H" >&2
+    exit 1
+fi
+H=$(echo "scale=12; 2*$halfSpacerThickness/1000" | bc -l)
+runApplication initializeVelocity -time 0 -H "$H" -Uavg "$Uavg"
 
 # Regions are the cellZones "gap" / "electrode" made by blockMesh.
 # V is initialised by the solver itself (resetV true in constant/transportProperties)

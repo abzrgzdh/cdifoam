@@ -1,9 +1,9 @@
-/*--------------------------------*-------*----------------------------------*\
-  =========                 |
-  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \\    /   O peration     | Website:  https://openfoam.org
-    \\  /    A nd           | Version:  8
-     \\/     M anipulation  |
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2606                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
 \*---------------------------------------------------------------------------*/
 FoamFile
 {
@@ -14,7 +14,8 @@ FoamFile
     object      controlDict;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
-#include "myvars.h"
+
+#include "caseParameters.H"
 
 application         cdiFoam;
 
@@ -22,19 +23,24 @@ startFrom           latestTime;
 // startTime        0;
 
 stopAt              endTime;
-// Hemmatifar Fig. 4: charge to t* = 14.4 (about 2 h), discharge until t* = 28, t* = t De/Le^2 (tau = 486.7 s).
-// Allrun sets endTime for each stage (7010 s charge = 14.4 tau, 13630 s discharge = 28 tau).
+// Reference Fig. 4:
+//     charge to t* = 14.4 (about 2 h),
+//     discharge until t* = 28,
+//     t* = t De/Le^2 (tau = 486.7 s).
+// Allrun sets endTime for each stage
+//     (7010 s charge = 14.4 tau, 13630 s discharge = 28 tau).
 endTime             7010;
 
-deltaT              $ts; // 0.0285;
+deltaT              $initialDeltaT;
 
-// Checkpoints for ./Allrun -resume: a time directory every 30 min of WALL-CLOCK time, the
-// two latest are kept. cdiFoam also writes endTime itself (needed to start the discharge).
-// Profiles and integral diagnostics come from function objects with their own controls.
+Checkpoints for ./Allrun -resume: a time directory every 30 min of
+WALL-CLOCK time, the two latest are kept. cdiFoam also writes endTime itself
+(needed to start the discharge). Profiles and integral diagnostics come from
+function objects with their own controls.
 writeControl        clockTime;
 writeInterval       1800;
-// writeControl        timeStep;                      // original: a time directory every ~30 s
-// writeInterval       #calc "std::floor(30 / $ts)";
+// writeControl        runTime;
+// writeInterval       30;
 
 purgeWrite          2;
 writeFormat         ascii;
@@ -52,15 +58,19 @@ functions
     #include        "printFracRun"
 
     // Integral diagnostics every time step (library cdiFunctionObjects):
-    // Gamma(t), Sigma(t), current, flux-weighted outlet concentration, salt balance
+    // Gamma(t), Sigma(t), current, flux-weighted outlet concentration, salt
+    // balance
     #include        "cdiDiagnostics"
 
-    // Micropore counterion concentration (SI Fig. S4), kept in the registry for sampling
+    // Micropore counterion concentration (SI Fig. S4), kept in the registry
+    // for sampling
     #include        "cdiFields"
 
-    // Profiles across the cell at x = L/2 every 30 s of simulated time (also in
-    // parallel); must come after cdiFields (it samples cmCounter). Used by plotProfiles.py
+    // Profiles across the cell at x = L/2 every 30 s of simulated time (also
+    // in parallel); must come after cdiFields (it samples cmCounter). Used by
+    // plotProfiles.py
     #includeFunc    sampleMidline
 }
+
 
 // ************************************************************************* //

@@ -1,9 +1,9 @@
 /*---------------------------------------------------------------------------*\
   =========                 |
-  \      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
-   \    /   O peration     | www.openfoam.com
-    \  /    A nd           |
-     \/     M anipulation  |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     |
+    \\  /    A nd           | www.openfoam.com
+     \\/     M anipulation  |
 -------------------------------------------------------------------------------
 License
     This file is part of OpenFOAM.
