@@ -19,7 +19,11 @@ Columns of cdiDiagnostics.dat (function object cdiDiagnostics):
     t  c_out_flux/c0  c_out_area/c0  Gamma_vol  Gamma_out  Gamma_inv
     Sigma  I_ext  balance
 
-Command line: see mergeResults.py. Self-test: ./cdiResults.py --selftest
+Also here: the quantities of interest (QoI) of a case, used by studySummary.py.
+Times are normalised with tau = Le^2/De (486.7 s), t* = t/tau.
+
+Command line: see mergeResults.py and studySummary.py. Self-test:
+./cdiResults.py --selftest
 """
 
 import re
@@ -172,6 +176,230 @@ def write_merged(case, out=None):
         f.write("# " + " ".join(NAMES) + "\n")
         np.savetxt(f, np.column_stack([d[n] for n in NAMES]), fmt="%.12g")
     return out
+
+
+# ---------------------------------------------------------------------------
+# Case information, logs, profiles
+# ---------------------------------------------------------------------------
+def case_info(case):
+    """Parameters of a case needed to normalise its results."""
+    case = Path(case)
+    tp = case / "constant" / "transportProperties"
+    cp = case / "system" / "caseParameters.H"
+    De = read_entry(tp, "De", 0.95e-9)
+    Le = read_entry(cp, "electrodeThickness", 0.68) * 1e-3          # [mm] -> [m]
+    half_gap = read_entry(cp, "halfSpacerThickness", 0.4) * 1e-3    # [mm] -> [m]
+    return dict(
+        De=De,
+        Le=Le,
+        half_gap=half_gap,
+        c0=read_entry(tp, "c0", 20.0),
+        tau=Le**2/De,
+        meta=read_meta(case),
+    )
+
+
+def log_stats(case):
+    """Statistics of the solver logs log.cdiFoam.* of a case (all attempts)."""
+    case = Path(case)
+    steps = unconv = 0
+    iters = []
+    clock = 0.0
+    pat = re.compile(r"outer iters = (\d+), residual = [-+0-9.eE]+.*converged = ([01])")
+    for log in sorted(case.glob("log.cdiFoam.*")):
+        last_clock = 0.0
+        for line in log.read_text(errors="replace").splitlines():
+            m = pat.search(line)
+            if m:
+                steps += 1
+                iters.append(int(m.group(1)))
+                unconv += m.group(2) == "0"
+                continue
+            m = re.search(r"ClockTime = ([0-9.]+) s", line)
+            if m:
+                last_clock = float(m.group(1))
+        clock += last_clock
+    cells = None
+    try:
+        for line in (case / "log.checkMesh").read_text(errors="replace").splitlines():
+            m = re.match(r"\s*cells:\s+(\d+)", line)
+            if m:
+                cells = int(m.group(1))
+                break
+    except OSError:
+        pass
+    return dict(
+        steps=steps,
+        unconverged=unconv,
+        mean_iters=float(np.mean(iters)) if iters else float("nan"),
+        max_iters=max(iters) if iters else 0,
+        wall_s=clock,
+        cells=cells,
+    )
+
+
+def sample_times(case):
+    """(time, directory) of the profile samples, sorted by time."""
+    d = Path(case) / "postProcessing" / "sampleMidline"
+    out = []
+    for s in d.glob("*"):
+        if s.is_dir():
+            try:
+                out.append((float(s.name), s))
+            except ValueError:
+                pass
+    return sorted(out)
+
+
+def profile(case, t, tol=60.0):
+    """Profile across the cell at x = L/2 at the sample time nearest to t [s].
+
+    Returns (y, {field: values}, t_sample) or None if there is no sample within
+    tol [s]. The file name lists the fields (sorted): midLine_V_VD_c_cmCounter.xy
+    """
+    times = sample_times(case)
+    if not times:
+        return None
+    ts = np.array([x for x, _ in times])
+    i = int(np.argmin(np.abs(ts - t)))
+    if abs(ts[i] - t) > tol:
+        return None
+    for f in sorted(times[i][1].glob("midLine_*.xy")):
+        fields = f.stem[len("midLine_"):].split("_")
+        a = read_table(f, 1 + len(fields))
+        if a.size:
+            return a[:, 0], {n: a[:, 1 + k] for k, n in enumerate(fields)}, ts[i]
+    return None
+
+
+def front_position(y, cm, y_if, Le, level=20.0):
+    """Position of the micropore charging front in the electrode, as a fraction
+    of the electrode thickness from the gap interface: first crossing of
+    `level` of the micropore counterion concentration going from the interface
+    to the collector (0 = no charged region, 1 = all above `level`)."""
+    sel = y >= y_if
+    yy, cc = y[sel], cm[sel]
+    if len(yy) < 2:
+        return float("nan")
+    if cc[0] < level:
+        return 0.0
+    below = np.nonzero(cc < level)[0]
+    if len(below) == 0:
+        return 1.0
+    j = below[0]
+    yf = yy[j - 1] + (level - cc[j - 1])*(yy[j] - yy[j - 1])/(cc[j] - cc[j - 1])
+    return float((yf - y_if)/Le)
+
+
+# ---------------------------------------------------------------------------
+# Quantities of interest
+# ---------------------------------------------------------------------------
+def switch_time(d, meta):
+    """End of the charge [s], or None if the run contains only a charge."""
+    t = d["t"]
+    if meta.get("T_CHARGE"):
+        tsw = float(meta["T_CHARGE"])
+    else:
+        # the current changes sign when the cell is short-circuited
+        I = d["I"]
+        k = int(np.argmax(np.abs(I)))
+        neg = np.nonzero(I[k:] < -0.01*abs(I[k]))[0]
+        if len(neg) == 0:
+            return None
+        tsw = t[k + neg[0]]
+    return tsw if tsw < t[-1] - 1e-6*max(t[-1], 1.0) else None
+
+
+def case_qoi(case):
+    """Quantities of interest of one case (dict name -> float, NaN if absent).
+
+    c_*      flux-weighted outlet concentration c_out/c0
+    gamma_*  Gamma_vol [mg/g] (salt stored in the micropores)
+    sigma_*  Sigma [C/g], I_* current [A]
+    *_tsN    at t* = N;  *_end_charge at the end of the charge
+    c_peak_dis  maximum of c_out/c0 after the short circuit
+    front_tsN   position of the micropore front (see front_position) at t* = N
+    cmin_prof_ts1  minimum of c/c0 across the cell at t* = 1 (starvation)
+    balance_max  maximum |global salt balance|
+    """
+    info = case_info(case)
+    d = load_diagnostics(case)
+    tau, nan = info["tau"], float("nan")
+    t = d["t"]
+
+    def at(key, tstar):
+        ts = tstar*tau
+        return float(np.interp(ts, t, d[key])) if ts <= t[-1] else nan
+
+    tsw = switch_time(d, info["meta"])
+    t_end_charge = tsw if tsw is not None else t[-1]
+    ch = t <= t_end_charge
+    q = {}
+
+    i = int(np.argmin(d["c_flux"][ch]))
+    q["c_min"] = float(d["c_flux"][ch][i])
+    q["tstar_c_min"] = float(t[ch][i]/tau)
+    for n in (1, 2, 5):
+        q[f"c_ts{n}"] = at("c_flux", n)
+    q["c_end_charge"] = float(np.interp(t_end_charge, t, d["c_flux"]))
+    for n in (1, 5):
+        q[f"gamma_ts{n}"] = at("gamma_vol", n)
+    q["gamma_end_charge"] = float(np.interp(t_end_charge, t, d["gamma_vol"]))
+    q["sigma_end_charge"] = float(np.interp(t_end_charge, t, d["sigma"]))
+    k = int(np.argmax(np.abs(d["I"][ch])))
+    q["I_peak"] = float(d["I"][ch][k])
+    q["tstar_I_peak"] = float(t[ch][k]/tau)
+    q["I_ts1"] = at("I", 1)
+
+    if tsw is not None:
+        dis = t > tsw
+        i = int(np.argmax(d["c_flux"][dis]))
+        q["c_peak_dis"] = float(d["c_flux"][dis][i])
+        q["tstar_c_peak_dis"] = float((t[dis][i] - tsw)/tau)   # since the short circuit
+        q["gamma_end"] = float(d["gamma_vol"][-1])
+        q["c_end"] = float(d["c_flux"][-1])
+    else:
+        for n in ("c_peak_dis", "tstar_c_peak_dis", "gamma_end", "c_end"):
+            q[n] = nan
+    q["balance_max"] = float(np.max(np.abs(d["balance"])))
+
+    for n in (2, 4):
+        q[f"front_ts{n}"] = nan
+    q["cmin_prof_ts1"] = nan
+    for n in (2, 4):
+        pr = profile(case, n*tau)
+        if pr and "cmCounter" in pr[1]:
+            q[f"front_ts{n}"] = front_position(pr[0], pr[1]["cmCounter"], info["half_gap"], info["Le"])
+    pr = profile(case, tau)
+    if pr and "c" in pr[1]:
+        sel = pr[0] >= info["half_gap"]
+        q["cmin_prof_ts1"] = float(np.min(pr[1]["c"][sel])/info["c0"])
+    return q
+
+
+def curve_difference(case, ref, key="c_flux", n=4000):
+    """(rms, max) difference of the outlet concentration curves of two cases over
+    their common time range."""
+    a, b = load_diagnostics(case), load_diagnostics(ref)
+    tmax = min(a["t"][-1], b["t"][-1])
+    tt = np.linspace(0.0, tmax, n)
+    df = np.interp(tt, a["t"], a[key]) - np.interp(tt, b["t"], b[key])
+    return float(np.sqrt(np.mean(df**2))), float(np.max(np.abs(df)))
+
+
+def profile_difference(case, ref, tstar, field):
+    """RMS difference of a profile across the cell (field/c0 for c, else raw) of
+    two cases at the same t*; NaN if a profile is missing."""
+    ia, ib = case_info(case), case_info(ref)
+    pa, pb = profile(case, tstar*ia["tau"]), profile(ref, tstar*ib["tau"])
+    if not pa or not pb or field not in pa[1] or field not in pb[1]:
+        return float("nan")
+    sel = pb[0] >= ib["half_gap"]
+    ya, yb = pa[0], pb[0][sel]
+    scale = ia["c0"] if field in ("c", "cmCounter") else 1.0
+    va = np.interp(yb, ya, pa[1][field])/scale
+    vb = pb[1][field][sel]/scale
+    return float(np.sqrt(np.mean((va - vb)**2)))
 
 
 # ---------------------------------------------------------------------------
