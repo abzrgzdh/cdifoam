@@ -33,10 +33,10 @@ endTime             7010;
 
 deltaT              $initialDeltaT;
 
-Checkpoints for ./Allrun -resume: a time directory every 30 min of
-WALL-CLOCK time, the two latest are kept. cdiFoam also writes endTime itself
-(needed to start the discharge). Profiles and integral diagnostics come from
-function objects with their own controls.
+// Checkpoints for ./Allrun -resume: a time directory every 30 min of
+// WALL-CLOCK time, the two latest are kept. cdiFoam also writes endTime itself
+// (needed to start the discharge). Profiles and integral diagnostics come from
+// function objects with their own controls.
 writeControl        clockTime;
 writeInterval       1800;
 // writeControl        runTime;
