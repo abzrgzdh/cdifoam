@@ -51,6 +51,10 @@ Description
     }
     \endverbatim
 
+    The run ends exactly at endTime: if less than two time steps are left,
+    they are shortened (the final step, or the last two equal steps), so
+    that a stage ends at its nominal time whatever the time step is.
+
     Usage in the solver
     \verbatim
     cdiControl cdi(mesh);

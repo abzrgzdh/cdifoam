@@ -187,17 +187,38 @@ bool Foam::cdiControl::loop()
         residual_ = GREAT;
         converged_ = false;
 
+        scalar dt = runTime.deltaTValue();
+
         if (!deltaTSchedule_.empty())
         {
-            const scalar dt = scheduledDeltaT(runTime.value());
+            dt = scheduledDeltaT(runTime.value());
+        }
 
-            if (mag(dt - runTime.deltaTValue()) > 1e-12*dt)
+        // Land on endTime: Time::run() stops as soon as the time is within
+        // half a time step of endTime, so a stage would end up to dt/2 early
+        // or late and the next stage would not start at its nominal time.
+        // The last steps are shortened instead: the final step, or the last
+        // two (equal) steps if less than two steps are left.
+        const scalar remaining = runTime.endTime().value() - runTime.value();
+
+        if (remaining > 0)
+        {
+            if (remaining <= dt*(1 + 1e-9))
             {
-                Info<< "deltaT = " << dt << " s from t = " << runTime.value()
-                    << " s" << nl << endl;
-
-                runTime.setDeltaT(dt, false);
+                dt = remaining;
             }
+            else if (remaining < 2*dt)
+            {
+                dt = remaining/2;
+            }
+        }
+
+        if (mag(dt - runTime.deltaTValue()) > 1e-12*dt)
+        {
+            Info<< "deltaT = " << dt << " s from t = " << runTime.value()
+                << " s" << nl << endl;
+
+            runTime.setDeltaT(dt, false);
         }
 
         ++runTime;
