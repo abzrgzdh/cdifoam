@@ -58,7 +58,7 @@ cd tutorials/hemmatifar2015/base
 ./Allclean
 ```
 
-See `tutorials/hemmatifar2015/README.md` for the settings.
+The verification studies (mesh, time step, outer tolerance) are run with `tutorials/hemmatifar2015/Allrun`. See `tutorials/hemmatifar2015/README.md` for the settings.
 
 ## Layout
 
@@ -71,7 +71,8 @@ src/cdiModels/                            library: transportCoefficients, edlMod
 src/functionObjects/cdiFunctionObjects/   cdiDiagnostics, cdiFields
 doc/formulation.md                        the equations, the interfaces, the dictionaries
 tutorials/hemmatifar2015/base/            the case: Allrun, Allrun.pre, Allrun.init, Allclean, 0.orig, constant, system
-tutorials/hemmatifar2015/plotScripts/     plotResults.py, plotProfiles.py
+tutorials/hemmatifar2015/Allrun           the verification studies (run directories run_*)
+tutorials/hemmatifar2015/plotScripts/     plotResults.py, plotProfiles.py, mergeResults.py, studySummary.py
 Allwmake
 ```
 

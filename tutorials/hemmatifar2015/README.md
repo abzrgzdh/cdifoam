@@ -6,7 +6,10 @@ Table 1 of the paper is in `base/constant/`.
 
 ```
 base/                  everything the runs share: 0.orig, constant, system and the scripts of one case
-plotScripts/           plotResults.py, plotProfiles.py
+Allrun                 verification studies: runs a set of cases in a run directory (see below)
+AllrunWithLogging      the same, with the output also in the run directory
+Allclean               cleans base/ and removes all run directories
+plotScripts/           plotResults.py, plotProfiles.py, mergeResults.py, studySummary.py, cdiResults.py
 reference/             digitised data of the paper
 ```
 
@@ -95,3 +98,48 @@ Profiles (`sampleMidline`) and the integral diagnostics (`cdiDiagnostics`) are i
 `V_cell = V_ext - I Rc` is solved inside the outer iteration by a Newton step on the electrode potential with the sensitivity of the linearised V equation.
 Sanity values for `Rc = 4.7 ohm`, 1 V: right after the start `phiE` is about 0.1-0.3 V (not 0.5) and the current at most about 1 V / (Rc + gap resistance) = 0.15 A.
 The solver log prints `phiE` and `I` per time step.
+
+## Verification studies
+
+`./Allrun` makes a run directory `run_<cpu>_<date>/`, copies `base/` to one case directory per level of a
+study, changes the one parameter that the study varies, runs `base/Allrun` in each case, merges the
+results of the stages and restarts of the case and prints a summary. The details (environment variables,
+levels) are in the header of `Allrun`.
+
+```
+STUDY=outerTol ./Allrun                       # 1. outer tolerance 1e-3 ... 1e-9
+STUDY=timeStep OUTER_TOL=1e-6 ./Allrun        # 2. time step: timeStepFactor 4 ... 0.25
+STUDY=meshX    OUTER_TOL=1e-6 ./Allrun        # 3. cells in x only: xRefinement 0.25 ... 2
+STUDY=meshY    OUTER_TOL=1e-6 X_REFINE=0.5 ./Allrun   # 4. cells in y only, at the x chosen in 3
+STUDY=mesh     OUTER_TOL=1e-6 ./Allrun        # 5. both, refinementLevel 0.5 ... 2
+PARALLEL=1 NUMBER_OF_SUBDOMAINS=8 STUDY=timeStep ./Allrun
+STUDY=timeStep CHARGE_ONLY=1 T_CHARGE=1460 ./Allrun   # screening: charge to t* = 3
+./Allrun run_<cpu>_<date>                     # continue an interrupted run directory
+```
+
+The studies are run one at a time and in this order: the iteration error must be small before the time step
+and the mesh are studied, and the time step is fixed in seconds (it does not follow the mesh) so that a mesh
+study shows only the spatial error. Pass the same `STUDY` and settings when continuing a run directory; cases
+that are done are skipped and an interrupted case is resumed from its last checkpoint. A case with the same
+parameters as an earlier case of the run (the baseline is part of every study) is not run again.
+`./AllrunWithLogging` is the same with the output also stored in the run directory. Cases that failed are
+reported at the end and tried again when the run directory is continued.
+
+`plotScripts/studySummary.py RUN_DIR` prints, per study, the quantities of interest of each case (minimum of
+c_out/c0 and its time, c_out/c0, Gamma and Sigma at t* = 1, 2, 5 and at the end of the charge, peak current,
+discharge peak, position of the micropore front, starvation minimum), the difference to the reference case (the
+finest or tightest; also for the whole outlet curve and the profiles across the cell), the number of time steps,
+the steps that stopped at `nOuter` without converging and the wall-clock time. For the time-step and mesh
+studies it adds the grid convergence index of Celik et al. (2008): observed order p, extrapolated value,
+approximate relative error, GCI of the fine grid and the asymptotic-range check from the three finest cases.
+It writes `summary.<study>.csv` and `gci.<study>.csv` in the run directory. `studySummary.py --selftest` and
+`cdiResults.py --selftest` test the scripts on synthetic data.
+
+`outerTol` is the change of c/c0 and V/VT between two outer iterations, not the error: the iteration error
+is larger by the factor 1/(1 - rho) of the convergence rate rho of the iteration. Judge it by the difference
+to the tightest case of the `outerTol` study, and look at "not converged" in the table: it must be zero.
+
+`plotScripts/mergeResults.py CASE` writes `CASE/results/cdiDiagnostics.dat`: the diagnostics of the charge, the
+discharge and every run resumed after an interruption as one time series (a resumed run supersedes the rows of
+the interrupted one from its start time on; Gamma_out, which restarts from 0 in every run, is made continuous).
+
