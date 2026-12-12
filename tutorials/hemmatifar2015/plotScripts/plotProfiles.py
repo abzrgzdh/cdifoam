@@ -6,8 +6,8 @@ concentration) and S6 (macropore potential), with the times of the paper.
 The profiles are sampled during the run by the function object sampleMidline
 (postProcessing/sampleMidline/<time>/<set>_<fields>.xy).
 
-    ./plotProfiles.py                       # figure + checks
-    ./plotProfiles.py --save profiles.png --no-show
+    plotScripts/plotProfiles.py --case <case>                       # figure + checks
+    plotScripts/plotProfiles.py --case <case> --save profiles.png --no-show
 
 Conventions
   * ybar = y/Le; the gap/electrode interface is at ybar = Ls/(2 Le), the collector at 1 + Ls/(2 Le).

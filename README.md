@@ -52,7 +52,7 @@ builds the model library `cdiModels` and the function-object library into `$FOAM
 ## Run
 
 ```sh
-cd tutorials/hemmatifar2015
+cd tutorials/hemmatifar2015/base
 ./Allrun  # mesh, initialise, charge, discharge
 ./Allrun -parallel
 ./Allclean
@@ -70,7 +70,8 @@ src/cdiModels/                            library: transportCoefficients, edlMod
                                           externalCircuit (voltageSource)
 src/functionObjects/cdiFunctionObjects/   cdiDiagnostics, cdiFields
 doc/formulation.md                        the equations, the interfaces, the dictionaries
-tutorials/hemmatifar2015/                 Allrun, Allrun.pre, Allrun.init, Allclean
+tutorials/hemmatifar2015/base/            the case: Allrun, Allrun.pre, Allrun.init, Allclean, 0.orig, constant, system
+tutorials/hemmatifar2015/plotScripts/     plotResults.py, plotProfiles.py
 Allwmake
 ```
 

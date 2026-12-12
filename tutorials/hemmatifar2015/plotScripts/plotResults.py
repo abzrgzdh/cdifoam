@@ -6,11 +6,11 @@ effluent concentration, Gamma(t), Sigma(t), current, charge efficiency and
 the global salt balance, and compares the end of the charge with the
 closed-form equilibrium of Hemmatifar et al. (2015), Eqs. 18-20.
 
-    ./plotResults.py                      # show the figure + print the checks
-    ./plotResults.py --log log.cdiFoam.adsorption --log log.cdiFoam.desorption
-    ./plotResults.py --save results.png   # write the figure
-    ./plotResults.py --ref reference/hemmatifar2015_fig4_model.csv      # overlay the paper's Fig. 4b
-    ./plotResults.py --ref reference/hemmatifar2015_fig4_experiment.csv --ref reference/hemmatifar2015_fig4_model.csv
+    plotScripts/plotResults.py --case <case>  # show the figure + print the checks
+    plotScripts/plotResults.py --case <case> --log log.cdiFoam.adsorption --log log.cdiFoam.desorption
+    plotScripts/plotResults.py --case <case> --save results.png   # write the figure
+    plotScripts/plotResults.py --case <case> --ref reference/hemmatifar2015_fig4_model.csv      # overlay the paper's Fig. 4b
+    plotScripts/plotResults.py --case <case> --ref reference/hemmatifar2015_fig4_experiment.csv --ref reference/hemmatifar2015_fig4_model.csv
 
 A reference CSV has the columns t_star,V0.4,V0.6,V0.8,V1.0 (or just t_star,c_over_c0);
 the column for V_cell = 2*VE is used unless --ref-col names another one.

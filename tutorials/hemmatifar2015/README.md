@@ -2,28 +2,37 @@
 
 Flow-between CDI cell of Hemmatifar, Stadermann & Santiago, J. Phys. Chem. C 119 (2015) 24681:
 100 x 20 mm electrodes (0.68 mm thick), 0.8 mm gap, 20 mM KCl, 0.42 mL/min, 1 V (VE = 0.5 V on the modelled half cell).
-Table 1 of the paper is in `constant/`.
+Table 1 of the paper is in `base/constant/`.
 
 ```
+base/                  everything the runs share: 0.orig, constant, system and the scripts of one case
+plotScripts/           plotResults.py, plotProfiles.py
+reference/             digitised data of the paper
+```
+
+A single case runs in `base/`:
+
+```
+cd base
 ./Allrun              # mesh, init, charge (14.4 tau), discharge (until 28 tau)
 ./Allrun -parallel    # same, decomposed
 ./Allclean
 ```
 
-Single steps: `Allrun.pre` (mesh), `Allrun.init` (fields).
+Single steps: `base/Allrun.pre` (mesh), `base/Allrun.init` (fields).
 
 `V_CHARGE` sets the external (cell) voltage `Vext` of the charge (default 1 V; formerly `EV_CHARGE`, the electrode potential `Vext/2`).
-`Allrun` writes `Vext` to `constant/circuitProperties` for each stage and never reads it back; the charge value is restored on exit.
+`Allrun` writes `Vext` to `base/constant/circuitProperties` for each stage and never reads it back; the charge value is restored on exit.
 
 Regions are cellZones created in `blockMeshDict` (`gap`, `electrode`);
 no region fields are needed.
 
 Settings worth knowing:
-- `system/caseParameters.H`: geometry (mm), mesh refinement (`refinementLevel`), mean inlet speed (`Uavg`) and base Courant number (`courantNumber`). The active `deltaTSchedule` in `system/fvSolution` uses 1x, 2x and 4x multiples of the derived `initialDeltaT`.
-- `constant/transportProperties`: `VT`, the `zones` (porosity, `Deff`, microporosity of `gap` and `electrode`, from Table 1 of the paper), `resetV`, geometry/mass for diagnostics.
-- `constant/edlProperties`: electrode zone, `doubleLayerModel modifiedDonnan` and its `Cm`, `muAtt`.
-- `constant/circuitProperties`: `externalCircuit voltageSource` with `Vext` and `Rc` (default 4.7 ohm, Table 1 of the paper, for the comparison with Fig. 4; 0 = ideal voltage source).
-- `system/fvSolution`: `CDI { nOuter outerTol andersonDepth }` (depth 0
+- `base/system/caseParameters.H`: geometry (mm), mesh refinement (`refinementLevel`), mean inlet speed (`Uavg`) and base Courant number (`courantNumber`). The active `deltaTSchedule` in `system/fvSolution` uses 1x, 2x and 4x multiples of the derived `initialDeltaT`.
+- `base/constant/transportProperties`: `VT`, the `zones` (porosity, `Deff`, microporosity of `gap` and `electrode`, from Table 1 of the paper), `resetV`, geometry/mass for diagnostics.
+- `base/constant/edlProperties`: electrode zone, `doubleLayerModel modifiedDonnan` and its `Cm`, `muAtt`.
+- `base/constant/circuitProperties`: `externalCircuit voltageSource` with `Vext` and `Rc` (default 4.7 ohm, Table 1 of the paper, for the comparison with Fig. 4; 0 = ideal voltage source).
+- `base/system/fvSolution`: `CDI { nOuter outerTol andersonDepth }` (depth 0
   switches the Anderson acceleration of the outer iteration off) and, optionally,
   `deltaTSchedule ((t dt) ...)` (piecewise constant time step, replaces
   `deltaT` of `controlDict`) and `outerVerbose (<time-step indices>)` to log
@@ -31,7 +40,7 @@ Settings worth knowing:
   wall-clock time and `converged = 0/1` (`0`: the loop stopped at `nOuter`
   above `outerTol`).
 
-Output (function objects of `libcdiFunctionObjects`, called from `system/controlDict`, parameters in `system/cdiDiagnostics` and `system/cdiFields`):
+Output (function objects of `libcdiFunctionObjects`, called from `base/system/controlDict`, parameters in `base/system/cdiDiagnostics` and `base/system/cdiFields`):
 - `postProcessing/cdiDiagnostics/<startTime>/cdiDiagnostics.dat`: time, c_out/c0 (flux weighted and area averaged), Gamma_vol, Gamma_out, Gamma_inv [mg/g], Sigma [C/g], I [A], balance [mg/g].
   One directory per stage (charge, discharge), also in parallel runs.
 - field `cmCounter` (micropore counterion concentration) at the write times.
@@ -42,10 +51,11 @@ Outer iterations and residuals per step are in the solver log (`outer iters = N,
 ## Checking the results
 
 ```
-./plotResults.py  # figure + checks
-./plotResults.py --log log.cdiFoam.adsorption --log log.cdiFoam.desorption  # + iteration statistics
-./plotResults.py --save results.png --no-show
-./plotResults.py --ref fig4_1V.csv # overlay digitised paper data: columns t_star,c_over_c0
+# from the case directory (base/ for a single case)
+../plotScripts/plotResults.py  # figure + checks
+../plotScripts/plotResults.py --log log.cdiFoam.adsorption --log log.cdiFoam.desorption  # + iteration statistics
+../plotScripts/plotResults.py --save results.png --no-show
+../plotScripts/plotResults.py --ref ../reference/hemmatifar2015_fig4_model.csv # overlay digitised paper data
 ```
 
 The script prints PASS/FAIL for: finite values, global salt balance, single-step spikes of the current
@@ -62,13 +72,13 @@ it). `Gamma`, `Sigma`, the concentrations and the salt balance are not affected.
 ### Profiles (Hemmatifar SI, Figs. S2, S4, S6)
 
 ```
-./plotProfiles.py --save profiles.png  # plots + checks against the SI statements
+../plotScripts/plotProfiles.py --save profiles.png  # plots + checks against the SI statements
 ```
 
 Checked values (20 mM, 1 V): macropore starvation `c/c0 ~ 1e-3` at t* ~ 1; near-interface micropore counterion concentration ~30 at t* ~ 1 and 35 at equilibrium;
 near-collector state pinned at `cm/c0 ~ 10` and `phi ~ 7 V_T` for t* = 1 ... 4;
 macropore potential back to zero by t* ~ 8.
-The profiles across the cell at x = L/2 are sampled during the run by the function object `sampleMidline` every 30 s of simulated time (`system/sampleMidline`, after `cdiFields`, which provides `cmCounter = w - q = c e^mu exp(dphi_D/V_T)`, valid while charging), also in parallel runs, into `postProcessing/sampleMidline/<time>/` (columns are named in the file name and sorted alphabetically, e.g. `midLine_V_VD_c_cmCounter.xy`).
+The profiles across the cell at x = L/2 are sampled during the run by the function object `sampleMidline` every 30 s of simulated time (`base/system/sampleMidline`, after `cdiFields`, which provides `cmCounter = w - q = c e^mu exp(dphi_D/V_T)`, valid while charging), also in parallel runs, into `postProcessing/sampleMidline/<time>/` (columns are named in the file name and sorted alphabetically, e.g. `midLine_V_VD_c_cmCounter.xy`).
 The sampling line must not lie on a processor boundary (`x = 62.51 mm` instead of 62.5 mm for a 4-way split).
 Plots use the paper's sign of phi (negative while charging) and the paper's times (discharge: 14 + time after the short circuit). `refinementLevel` scales the x and y divisions together; it does not provide a y-only refinement mode.
 
