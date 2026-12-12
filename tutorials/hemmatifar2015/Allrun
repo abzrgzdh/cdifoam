@@ -1,0 +1,395 @@
+#!/usr/bin/env bash
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# Allrun
+#     Verification studies of the hemmatifar2015 case: runs a set of cases,
+#     each a copy of base/ with one parameter changed, in a run directory
+#     run_<cpu>_<date>/, and summarises them.
+#
+# Arguments
+#     $1
+#         (optional) Run directory. If it does not exist it is created. If it
+#         exists, the run CONTINUES: cases that are done are skipped, cases
+#         that were interrupted are resumed from their last checkpoint
+#         (base/Allrun -resume) and the others are started. Use it after a
+#         power cut or a crash, with the same STUDY and settings.
+#
+# Environment Variables
+:     "${STUDY:=baseline}"
+#         The study (see below): baseline, outerTol, timeStep, meshX, meshY, mesh.
+#
+:     "${LEVELS:=}"
+#         (optional) Values of the varied parameter, space separated, instead
+#         of the default list of the study.
+#
+:     "${PARALLEL:=0}"
+#         1: run every case decomposed (mpirun, NUMBER_OF_SUBDOMAINS processes).
+:     "${NUMBER_OF_SUBDOMAINS:=4}"
+#         Number of processes: 1, 2, 3, or an even number (split in x and y).
+#
+:     "${CHARGE_ONLY:=0}"
+#         1: stop every case after the charge (screening runs, e.g. with
+#         T_CHARGE=1460, t* = 3).
+#
+#     V_CHARGE, T_CHARGE, T_DISCHARGE
+#         (optional) Cell voltage [V] and end times [s] of the charge and the
+#         discharge; defaults of base/Allrun (1 V, 7010 s, 13630 s).
+#
+#     OUTER_TOL, MAX_OUTER, DT_FACTOR, X_REFINE, Y_REFINE, REFINE
+#         (optional) Value of outerTolerance, maxOuterIterations,
+#         timeStepFactor, xRefinement, yRefinement, refinementLevel of
+#         base/system/caseParameters.H for ALL cases of the run. This is how the
+#         parameters that a study does not vary are chosen, e.g. the mesh of a
+#         time-step study. Unset: the value of base/.
+#
+# Studies (one parameter at a time; the baseline level is part of each)
+#     baseline   one case with the values of base/
+#     outerTol   OUTER_TOL  1e-3 1e-4 1e-5 1e-6 1e-8 1e-9   (MAX_OUTER 200)
+#     timeStep   DT_FACTOR  4 2 1 0.5 0.25
+#     meshX      X_REFINE   0.25 0.5 1 2                    (cells in x)
+#     meshY      Y_REFINE   0.5 1 2 4                       (cells in y)
+#     mesh       REFINE     0.5 0.7071 1 1.4142 2            (x and y together)
+#
+# A case that has the same parameters as an earlier case of the run (e.g. the
+# baseline in every study) is not run again: its case.meta points to the
+# earlier case (ALIAS) and studySummary.py takes the results from there.
+#
+# Output (in the run directory)
+#     <study>.<level>/            one case: copy of base/ with the logs,
+#                                 postProcessing/, results/cdiDiagnostics.dat
+#                                 (stages and restarts merged), case.meta
+#     summary.<study>.txt/.csv, gci.<study>.csv     (plotScripts/studySummary.py)
+#
+# Examples
+#     $ ./Allrun
+#     $ STUDY=outerTol ./Allrun
+#     $ STUDY=timeStep OUTER_TOL=1e-6 PARALLEL=1 NUMBER_OF_SUBDOMAINS=8 ./Allrun
+#     $ STUDY=meshX CHARGE_ONLY=1 T_CHARGE=1460 ./Allrun       # screening
+#     $ STUDY=meshY LEVELS="0.5 1 2" X_REFINE=0.5 ./Allrun
+#     $ STUDY=timeStep ./Allrun run_Intel_R_Xeon_R_20261212_101500    # continue
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+
+# The run directory argument is relative to where the script is called from
+RUN_DIR_ARG="${1:-}"
+if [[ -n "${RUN_DIR_ARG}" && "${RUN_DIR_ARG}" != /* ]]
+then
+    RUN_DIR_ARG="${PWD}/${RUN_DIR_ARG}"
+fi
+
+cd "${0%/*}" || exit    # Run from this directory
+BENCHMARK_ROOT="${PWD}"
+
+if [[ -z "${WM_PROJECT}" ]]
+then
+    echo "Please source the OpenFOAM bashrc first!" >&2
+    exit 1
+fi
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# Settings of the run that are not varied by the study (empty: keep base/)
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+
+ENV_OUTER_TOL="${OUTER_TOL:-}"
+ENV_MAX_OUTER="${MAX_OUTER:-}"
+ENV_DT_FACTOR="${DT_FACTOR:-}"
+ENV_X_REFINE="${X_REFINE:-}"
+ENV_Y_REFINE="${Y_REFINE:-}"
+ENV_REFINE="${REFINE:-}"
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# The cases of the study
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+
+# Name tag of a value: 0.7071 -> 0p7071
+tag()
+{
+    echo "${1//./p}"
+}
+
+configs=()
+case "${STUDY}" in
+    baseline)
+        configs+=("NAME=baseline")
+        ;;
+    outerTol)
+        : "${LEVELS:=1e-3 1e-4 1e-5 1e-6 1e-8 1e-9}"
+        for v in ${LEVELS}
+        do
+            configs+=("NAME=outerTol.$(tag "${v}") OUTER_TOL=${v} MAX_OUTER=200")
+        done
+        ;;
+    timeStep)
+        : "${LEVELS:=4 2 1 0.5 0.25}"
+        for v in ${LEVELS}
+        do
+            configs+=("NAME=timeStep.$(tag "${v}") DT_FACTOR=${v}")
+        done
+        ;;
+    meshX)
+        : "${LEVELS:=0.25 0.5 1 2}"
+        for v in ${LEVELS}
+        do
+            configs+=("NAME=meshX.$(tag "${v}") X_REFINE=${v}")
+        done
+        ;;
+    meshY)
+        : "${LEVELS:=0.5 1 2 4}"
+        for v in ${LEVELS}
+        do
+            configs+=("NAME=meshY.$(tag "${v}") Y_REFINE=${v}")
+        done
+        ;;
+    mesh)
+        : "${LEVELS:=0.5 0.7071 1 1.4142 2}"
+        for v in ${LEVELS}
+        do
+            configs+=("NAME=mesh.$(tag "${v}") REFINE=${v}")
+        done
+        ;;
+    *)
+        echo "Unknown STUDY '${STUDY}': baseline, outerTol, timeStep, meshX, meshY, mesh" >&2
+        exit 1
+        ;;
+esac
+
+# Processes: n of the simple decomposition of base/system/decomposeParDict
+if (( PARALLEL == 1 ))
+then
+    if (( NUMBER_OF_SUBDOMAINS < 1 ))
+    then
+        echo "NUMBER_OF_SUBDOMAINS must be positive" >&2
+        exit 1
+    elif (( NUMBER_OF_SUBDOMAINS < 4 ))
+    then
+        DECOMPOSE_N="(${NUMBER_OF_SUBDOMAINS} 1 1)"
+    elif (( NUMBER_OF_SUBDOMAINS % 2 == 0 ))
+    then
+        DECOMPOSE_N="($(( NUMBER_OF_SUBDOMAINS / 2 )) 2 1)"
+    else
+        echo "NUMBER_OF_SUBDOMAINS must be 1, 2, 3 or even, not ${NUMBER_OF_SUBDOMAINS}" >&2
+        exit 1
+    fi
+fi
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# The run directory
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+
+if [[ -n "${RUN_DIR_ARG}" ]]
+then
+    RUN_DIR="${RUN_DIR_ARG}"
+else
+    # Detect the CPU type: we append this to the run directory name
+    if [[ "${OSTYPE}" == "darwin"* ]]
+    then
+        CPU_TYPE=$(sysctl -n machdep.cpu.brand_string | sed 's/[^a-zA-Z0-9]/_/g')
+    elif [[ -f /proc/cpuinfo ]]
+    then
+        CPU_TYPE=$(grep -m 1 "model name" /proc/cpuinfo \
+            | awk -F': ' '{print $2}' | sed 's/[^a-zA-Z0-9]/_/g')
+    else
+        CPU_TYPE="Unknown_CPU"
+    fi
+    RUN_DIR="${BENCHMARK_ROOT}/run_${CPU_TYPE}_$(date +%Y%m%d_%H%M%S)"
+fi
+
+if [[ -d "${RUN_DIR}" ]]
+then
+    echo "Continuing ${RUN_DIR}"
+else
+    echo "Creating ${RUN_DIR}"
+    mkdir -p "${RUN_DIR}" || exit 1
+fi
+mkdir -p "${RUN_DIR}/.params"
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# Functions
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+
+# setEntry <file> <keyword> <value>: rewrite a one-line "keyword  value;" entry
+# (also inside a sub-dictionary: the indentation is kept); fails if it is
+# not there afterwards
+setEntry()
+{
+    sed -i.bak "s/^\([[:space:]]*\)$2[[:space:]].*/\1$2 $3;/" "$1" \
+        && rm -f "$1.bak" \
+        && grep -qF -- "$2 $3;" "$1" \
+        || { echo "Cannot set '$2' in $1" >&2; return 1; }
+}
+
+# Value of an entry of base/system/caseParameters.H
+baseValue()
+{
+    awk -v k="$1" '$1 == k { gsub(";", "", $2); print $2; exit }' \
+        "${BENCHMARK_ROOT}/base/system/caseParameters.H"
+}
+
+# <value> <entry>: the value of the case (or, if it is empty, that of base/) as
+# a string that is the same for 1, 1.0 and 1e0
+norm()
+{
+    printf '%.10g' "${1:-$(baseValue "$2")}"
+}
+
+# case.meta of the case: what plotScripts/studySummary.py needs
+writeMeta()
+{
+    cat <<META
+STUDY=${STUDY}
+NAME=${NAME}
+OUTER_TOL=${OUTER_TOL}
+MAX_OUTER=${MAX_OUTER}
+DT_FACTOR=${DT_FACTOR}
+X_REFINE=${X_REFINE}
+Y_REFINE=${Y_REFINE}
+REFINE=${REFINE}
+V_CHARGE=${V_CHARGE:-}
+T_CHARGE=${T_CHARGE:-}
+T_DISCHARGE=${T_DISCHARGE:-}
+CHARGE_ONLY=${CHARGE_ONLY}
+PARALLEL=${PARALLEL}
+NUMBER_OF_SUBDOMAINS=${NUMBER_OF_SUBDOMAINS}
+META
+}
+
+# Make the case directory ${NAME} from base/ with the parameters of the case
+prepareCase()
+{
+    cp -a "${BENCHMARK_ROOT}/base" "${NAME}" || return 1
+    (
+        cd "${NAME}" || exit 1
+
+        # base/ may have been run on its own: start from a clean case
+        ./Allclean > /dev/null 2>&1
+
+        [[ -n "${OUTER_TOL}" ]]  && { setEntry system/caseParameters.H outerTolerance "${OUTER_TOL}" || exit 1; }
+        [[ -n "${MAX_OUTER}" ]]  && { setEntry system/caseParameters.H maxOuterIterations "${MAX_OUTER}" || exit 1; }
+        [[ -n "${DT_FACTOR}" ]]  && { setEntry system/caseParameters.H timeStepFactor "${DT_FACTOR}" || exit 1; }
+        [[ -n "${X_REFINE}" ]]   && { setEntry system/caseParameters.H xRefinement "${X_REFINE}" || exit 1; }
+        [[ -n "${Y_REFINE}" ]]   && { setEntry system/caseParameters.H yRefinement "${Y_REFINE}" || exit 1; }
+        [[ -n "${REFINE}" ]]     && { setEntry system/caseParameters.H refinementLevel "${REFINE}" || exit 1; }
+
+        if (( PARALLEL == 1 ))
+        then
+            setEntry system/decomposeParDict numberOfSubdomains "${NUMBER_OF_SUBDOMAINS}" || exit 1
+            setEntry system/decomposeParDict n "${DECOMPOSE_N}" || exit 1
+        fi
+    ) || return 1
+    writeMeta > "${NAME}/case.meta"
+}
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# Run the cases
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+
+echo "Entering ${RUN_DIR}"
+cd "${RUN_DIR}" || exit 1
+
+nFailed=0
+for config in "${configs[@]}"
+do
+    # Settings of the case: those of the run, then those of the study
+    NAME=""
+    OUTER_TOL="${ENV_OUTER_TOL}"
+    MAX_OUTER="${ENV_MAX_OUTER}"
+    DT_FACTOR="${ENV_DT_FACTOR}"
+    X_REFINE="${ENV_X_REFINE}"
+    Y_REFINE="${ENV_Y_REFINE}"
+    REFINE="${ENV_REFINE}"
+    eval "${config}"
+
+    echo; echo "***************************************"
+    echo "Case ${NAME} (study ${STUDY}): ${config}"
+    echo "***************************************"
+
+    # Same parameters as an earlier case of this run: do not run again
+    KEY="$(norm "${OUTER_TOL}" outerTolerance)_$(norm "${MAX_OUTER}" maxOuterIterations)"
+    KEY="${KEY}_$(norm "${DT_FACTOR}" timeStepFactor)_$(norm "${REFINE}" refinementLevel)"
+    KEY="${KEY}_$(norm "${X_REFINE}" xRefinement)_$(norm "${Y_REFINE}" yRefinement)"
+    KEY="${KEY}_${V_CHARGE:-v}_${T_CHARGE:-t}_${T_DISCHARGE:-t}"
+    KEY="${KEY}_${CHARGE_ONLY}_${PARALLEL}_${NUMBER_OF_SUBDOMAINS}"
+    if [[ -f ".params/${KEY}" ]]
+    then
+        ORIGINAL="$(< ".params/${KEY}")"
+        if [[ "${ORIGINAL}" != "${NAME}" ]]
+        then
+            mkdir -p "${NAME}"
+            { writeMeta; echo "ALIAS=${ORIGINAL}"; } > "${NAME}/case.meta"
+            echo "Same parameters as ${ORIGINAL}: not run again"
+            continue
+        fi
+    else
+        echo "${NAME}" > ".params/${KEY}"
+    fi
+
+    if [[ -f "${NAME}/.done" ]]
+    then
+        echo "Done already: skipped"
+        continue
+    fi
+
+    # Resume an interrupted case, or start (again) from base/
+    ARGS=""
+    if [[ -f "${NAME}/log.cdiFoam.adsorption" ]]
+    then
+        echo "Interrupted: resuming from the last checkpoint"
+        ARGS=" -resume"
+    else
+        rm -rf "${NAME}"
+        prepareCase || { echo "Cannot prepare ${NAME}" >&2; nFailed=$(( nFailed + 1 )); continue; }
+    fi
+    (( PARALLEL == 1 ))    && ARGS="${ARGS} -parallel"
+    (( CHARGE_ONLY == 1 )) && ARGS="${ARGS} -charge-only"
+
+    # The stage settings are read by base/Allrun from the environment
+    [[ -n "${V_CHARGE:-}" ]]    && export V_CHARGE
+    [[ -n "${T_CHARGE:-}" ]]    && export T_CHARGE
+    [[ -n "${T_DISCHARGE:-}" ]] && export T_DISCHARGE
+
+    echo "Running ./Allrun${ARGS} in ${NAME} ($(date))"
+    START=$(date +%s)
+    (
+        cd "${NAME}" || exit 1
+        # shellcheck disable=SC2086
+        ./Allrun ${ARGS} >> log.Allrun 2>&1
+    )
+    RC=$?
+    echo "Finished in $(( $(date +%s) - START )) s with status ${RC}"
+
+    if (( RC != 0 ))
+    then
+        echo "FAILED: ${NAME} (see ${NAME}/log.Allrun)" >&2
+        nFailed=$(( nFailed + 1 ))
+        continue
+    fi
+
+    touch "${NAME}/.done"
+
+    # One continuous time series over the stages and the restarts
+    if command -v python3 > /dev/null
+    then
+        python3 "${BENCHMARK_ROOT}/plotScripts/mergeResults.py" "${NAME}"
+    else
+        echo "python3 not found: results are not merged" >&2
+    fi
+done
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# Summary
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+
+if [[ "${STUDY}" != "baseline" ]] && command -v python3 > /dev/null
+then
+    echo; echo "Summary of the study ${STUDY}"
+    python3 "${BENCHMARK_ROOT}/plotScripts/studySummary.py" "${RUN_DIR}" \
+        --study "${STUDY}" | tee "${RUN_DIR}/summary.${STUDY}.txt"
+fi
+
+cd "${BENCHMARK_ROOT}" || exit 1
+
+echo; echo "Done: ${RUN_DIR}"
+if (( nFailed > 0 ))
+then
+    echo "${nFailed} case(s) failed or could not be prepared; run again with" \
+         "'./${0##*/} ${RUN_DIR}' to retry them." >&2
+    exit 1
+fi

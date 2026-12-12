@@ -15,6 +15,8 @@ export DYLD_LIBRARY_PATH="/opt/scotch/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PAT
 #   ./Allrun -parallel    decomposed (system/decomposeParDict)
 #   ./Allrun -resume      continue an interrupted run (power cut, kill) from its
 #                         latest checkpoint; combine with -parallel as before
+#   ./Allrun -charge-only stop after the charge (screening runs of the studies,
+#                         e.g. T_CHARGE=1460 for t* = 3)
 #
 # controlDict writes a checkpoint every 30 min of wall-clock time (two are kept).
 # -resume skips the mesh and the initialisation, finds the latest time and goes on
@@ -30,12 +32,14 @@ T_DISCHARGE=${T_DISCHARGE:-13630}
 
 parallel=false
 resume=false
+chargeOnly=false
 for arg in "$@"
 do
     case "$arg" in
-        -parallel) parallel=true ;;
-        -resume)   resume=true ;;
-        *) echo "Usage: $0 [-parallel] [-resume]" 1>&2; exit 1 ;;
+        -parallel)    parallel=true ;;
+        -resume)      resume=true ;;
+        -charge-only) chargeOnly=true ;;
+        *) echo "Usage: $0 [-parallel] [-resume] [-charge-only]" 1>&2; exit 1 ;;
     esac
 done
 
@@ -125,6 +129,12 @@ then
     runCDI adsorption
 fi
 
+if $chargeOnly
+then
+    echo "Charge only: stopping after stage 1"
+    exit 0
+fi
+
 #------------------------------------------------------------------------------
 # Stage 2: discharge (short circuit). cdiFoam rebuilds V from VD and c at
 # start-up (resetV), so only Vext and endTime change.
@@ -153,4 +163,4 @@ fi
 $parallel && runApplication -s desorption reconstructPar -latestTime
 
 #------------------------------------------------------------------------------
-echo "Done. Results: postProcessing/cdiDiagnostics.dat"
+echo "Done. Results: postProcessing/cdiDiagnostics/"

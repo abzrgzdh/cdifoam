@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+cd "${0%/*}" || exit    # Run from this directory
+
+# Cleans base/ and removes ALL run directories (the results of the studies)
+
+(cd base && ./Allclean)
+
+echo "Removing all run directories"
+find . -maxdepth 1 -name 'run_*' -type d -exec rm -rfv {} +

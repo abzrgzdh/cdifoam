@@ -13,6 +13,9 @@
 **/constant/polyMesh/
 **/constant/polyMesh.*/
 
+# Run directories of the studies (tutorials/*/Allrun)
+tutorials/*/run_*/
+
 # Logs and results
 **/log
 **/log.*

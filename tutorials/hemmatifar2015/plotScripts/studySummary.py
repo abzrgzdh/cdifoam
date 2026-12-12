@@ -222,7 +222,7 @@ def analyse(run_dir, study, ref_name=None, qoi_filter=None, out=sys.stdout):
         qnames = [k for k in qnames if k in qoi_filter]
 
     # ---- table ----------------------------------------------------------
-    w = 13
+    w = 14
     head = f"{'':22s}" + "".join(f"{r['case'][-w+1:]:>{w}s}" for r in rows)
     print(f"\nreference: {ref}", file=out)
     print(head, file=out)

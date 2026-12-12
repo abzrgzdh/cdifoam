@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# The run directory argument is relative to where the script is called from
+RUN_DIR="${1:-}"
+if [[ -n "${RUN_DIR}" && "${RUN_DIR}" != /* ]]
+then
+    RUN_DIR="${PWD}/${RUN_DIR}"
+fi
+
+cd "${0%/*}" || exit    # Run from this directory
+
+# ./AllrunWithLogging [run directory]: ./Allrun with its output also stored in
+# <run directory>/log.Allrun. Same environment variables as Allrun. With an
+# existing run directory the run continues and the log is appended.
+
+if [[ -z "${RUN_DIR}" ]]
+then
+    # Detect the CPU type: we append this to the run directory name
+    if [[ "${OSTYPE}" == "darwin"* ]]
+    then
+        CPU_TYPE=$(sysctl -n machdep.cpu.brand_string | sed 's/[^a-zA-Z0-9]/_/g')
+    elif [[ -f /proc/cpuinfo ]]
+    then
+        CPU_TYPE=$(grep -m 1 "model name" /proc/cpuinfo \
+            | awk -F': ' '{print $2}' | sed 's/[^a-zA-Z0-9]/_/g')
+    else
+        CPU_TYPE="Unknown_CPU"
+    fi
+    RUN_DIR="run_${CPU_TYPE}_$(date +%Y%m%d_%H%M%S)"
+fi
+
+mkdir -p "${RUN_DIR}" || exit 1
+
+./Allrun "${RUN_DIR}" 2>&1 | tee -a "${RUN_DIR}/log.Allrun"
+exit "${PIPESTATUS[0]}"
