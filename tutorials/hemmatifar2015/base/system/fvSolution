@@ -40,9 +40,9 @@ solvers
 // No under-relaxation, no residualControl, no SIMPLE dictionary.
 CDI
 {
-    nOuter      50;     // max outer iterations per time step
-    outerTol    1e-4;   // max change of c/c0 and V/VT between two outer
-                        // iterations
+    nOuter      $maxOuterIterations;    // max outer iterations per time step
+    outerTol    $outerTolerance;        // max change of c/c0 and V/VT between
+                                        // two outer iterations
 
     // Anderson acceleration of the outer iteration: number of previous outer
     // iterations used to extrapolate V and c (0 = off). The plain iteration
@@ -50,13 +50,13 @@ CDI
     andersonDepth  5;
 
     // Time-step schedule: each (t deltaT) means "from t on, use
-    // deltaT". dt0 is initialDeltaT from caseParameters.H (0.4228
-    // s by default). Charge (0 to 7010 s = 14.4 tau): dt0 up to t*
-    // = 2 (974 s), 2 dt0 up to t* = 5 (2434 s), then 4 dt0. The
-    // discharge starts at 7010 s with the fast desorption
-    // transient, so the schedule returns to dt0 at 7000 s. The
-    // later breakpoints are the charge breakpoints shifted by 7010
-    // s. Remove the entry to use controlDict's constant deltaT.
+    // deltaT". dt0 is initialDeltaT from caseParameters.H (0.4228 s by
+    // default, times timeStepFactor). Charge (0 to 7010 s = 14.4 tau):
+    // dt0 up to t* = 2 (974 s), 2 dt0 up to t* = 5 (2434 s), then 4 dt0.
+    // The discharge starts at 7010 s with the fast desorption
+    // transient, so the schedule returns to dt0 at 7000 s. The later
+    // breakpoints are the charge breakpoints shifted by 7010 s. Remove
+    // the entry to use controlDict's constant deltaT.
     deltaTSchedule
     (
         (0      $initialDeltaT)

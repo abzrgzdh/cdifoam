@@ -36,9 +36,23 @@ Uavg                4.38e-4; // [m/s]
 
 // --- Mesh parameters
 
-refinementLevel     1.0; // e.g. use 1.3 or 2 for mesh-independence study.
+// Cells across the 12.5 mm inlet/outlet extension of the baseline mesh. The
+// baseline cells are about 28 um square.
+baseDivisions       450;
 
-xDivisionExtension  ${{ round(450 * $refinementLevel) }};
+// Refinement factors of the baseline mesh (1 = baseline): `refinementLevel`
+// scales the number of cells in x and y together, `xRefinement` and
+// `yRefinement` in one direction only. The cells in x scale with
+// refinementLevel*xRefinement, those in y with refinementLevel*yRefinement.
+// The study driver (../../Allrun) sets these entries.
+refinementLevel     1.0;
+xRefinement         1.0;
+yRefinement         1.0;
+
+xDivisionExtension
+${{
+    round($baseDivisions * $refinementLevel * $xRefinement)
+}};
 
 xDivisionElectrode
 ${{
@@ -49,14 +63,14 @@ xDivisionSpacer     $xDivisionElectrode;
 
 yDivisionSpacer
 ${{
-    round($xDivisionExtension * $halfSpacerThickness / $extensionLength)
+    round($baseDivisions * $refinementLevel * $yRefinement * $halfSpacerThickness / $extensionLength)
 }};
 
 yDivisionExtension  $yDivisionSpacer;
 
 yDivisionElectrode
 ${{
-    round($xDivisionExtension * $electrodeThickness / $extensionLength)
+    round($baseDivisions * $refinementLevel * $yRefinement * $electrodeThickness / $extensionLength)
 }};
 
 zDivision           1;
@@ -67,15 +81,31 @@ zDivision           1;
 // For plane Poiseuille flow: maxVelocity = 1.5 * meanVelocity
 Umax                ${{ 1.5 * $Uavg }}; // [m/s]
 
-// Courant number (v2 is implicit; try 5-20)
+// Courant number of the baseline mesh (v2 is implicit; try 5-20)
 courantNumber       10;
 
-meshSize // [m]
-${{
-    $extensionLength / $xDivisionExtension / 1000.0
-}};
+// x size of the cells of the baseline mesh [m]. The time step is derived from
+// it and does NOT follow `refinementLevel`, `xRefinement` or `yRefinement`:
+// a mesh-independence study changes only the mesh, a time-step-independence
+// study only `timeStepFactor`.
+referenceMeshSize   ${{ $extensionLength / $baseDivisions / 1000.0 }};
 
-initialDeltaT       ${{ $courantNumber * $meshSize / $Umax }};  // [s]
+// x size of the cells of this mesh [m] (information only)
+meshSize            ${{ $extensionLength / $xDivisionExtension / 1000.0 }};
+
+// Multiplies the whole deltaTSchedule of system/fvSolution (1 = baseline)
+timeStepFactor      1.0;
+
+initialDeltaT
+${{
+    $timeStepFactor * $courantNumber * $referenceMeshSize / $Umax
+}};  // [s]
+
+
+// --- Outer iteration (CDI dictionary of system/fvSolution)
+
+maxOuterIterations  50;
+outerTolerance      1e-4;
 
 
 // ************************************************************************* //

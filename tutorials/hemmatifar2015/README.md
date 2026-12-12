@@ -28,7 +28,7 @@ Regions are cellZones created in `blockMeshDict` (`gap`, `electrode`);
 no region fields are needed.
 
 Settings worth knowing:
-- `base/system/caseParameters.H`: geometry (mm), mesh refinement (`refinementLevel`), mean inlet speed (`Uavg`) and base Courant number (`courantNumber`). The active `deltaTSchedule` in `system/fvSolution` uses 1x, 2x and 4x multiples of the derived `initialDeltaT`.
+- `base/system/caseParameters.H`: geometry (mm), mesh refinement (`refinementLevel` for x and y together, `xRefinement`, `yRefinement` for one direction), mean inlet speed (`Uavg`), the Courant number of the baseline mesh (`courantNumber`), `timeStepFactor` and the outer iteration (`maxOuterIterations`, `outerTolerance`, used by `CDI` in `system/fvSolution`). The active `deltaTSchedule` in `system/fvSolution` uses 1x, 2x and 4x multiples of the derived `initialDeltaT`. The time step is derived from the baseline mesh and does not follow the refinement factors (it did follow `refinementLevel` before), so mesh and time step are varied independently; `timeStepFactor = 1/refinementLevel` restores a constant Courant number.
 - `base/constant/transportProperties`: `VT`, the `zones` (porosity, `Deff`, microporosity of `gap` and `electrode`, from Table 1 of the paper), `resetV`, geometry/mass for diagnostics.
 - `base/constant/edlProperties`: electrode zone, `doubleLayerModel modifiedDonnan` and its `Cm`, `muAtt`.
 - `base/constant/circuitProperties`: `externalCircuit voltageSource` with `Vext` and `Rc` (default 4.7 ohm, Table 1 of the paper, for the comparison with Fig. 4; 0 = ideal voltage source).
@@ -61,7 +61,7 @@ Outer iterations and residuals per step are in the solver log (`outer iters = N,
 The script prints PASS/FAIL for: finite values, global salt balance, single-step spikes of the current
 (a diagnostic used a wrong time step), outer-iteration count, and the end of
 the charge against the closed-form equilibrium (Hemmatifar Eqs. 18-20: for VE = 0.5 V `dphi_D = 53 mV`, `Gamma = 11.5 mg/g`, `Sigma = 19.2 C/g`, charge efficiency `tanh(x/2) = 0.775`).
-Then repeat with `courantNumber` = 5 and 20 (base time step) and `refinementLevel` = 2/3, 1 and 4/3 (mesh; the x and y divisions are refined together).
+Then repeat with `timeStepFactor` and `refinementLevel` (or `xRefinement`, `yRefinement`) changed one at a time.
 
 Known behaviour with the default `outerTol 1e-4`: late in the charge, when the current has fallen below
 about 1e-4 A, it shows small steps (3 to 15 %) at the time steps where the outer-iteration count drops
@@ -80,7 +80,7 @@ near-collector state pinned at `cm/c0 ~ 10` and `phi ~ 7 V_T` for t* = 1 ... 4;
 macropore potential back to zero by t* ~ 8.
 The profiles across the cell at x = L/2 are sampled during the run by the function object `sampleMidline` every 30 s of simulated time (`base/system/sampleMidline`, after `cdiFields`, which provides `cmCounter = w - q = c e^mu exp(dphi_D/V_T)`, valid while charging), also in parallel runs, into `postProcessing/sampleMidline/<time>/` (columns are named in the file name and sorted alphabetically, e.g. `midLine_V_VD_c_cmCounter.xy`).
 The sampling line must not lie on a processor boundary (`x = 62.51 mm` instead of 62.5 mm for a 4-way split).
-Plots use the paper's sign of phi (negative while charging) and the paper's times (discharge: 14 + time after the short circuit). `refinementLevel` scales the x and y divisions together; it does not provide a y-only refinement mode.
+Plots use the paper's sign of phi (negative while charging) and the paper's times (discharge: 14 + time after the short circuit).
 
 ### Writing and speed
 
