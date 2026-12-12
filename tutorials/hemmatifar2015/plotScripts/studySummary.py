@@ -352,10 +352,11 @@ def _selftest():
             b[:, 6] = 2*b[:, 3]
             b[:, 7] = np.where(chg, 0.1*np.exp(-t/300), -0.02*np.exp(-(t - 3000)/200))
             np.savetxt(c / "postProcessing/cdiDiagnostics/0/cdiDiagnostics.dat", b)
+            # step lines as written by cdiFoam
             (c / "log.cdiFoam.adsorption").write_text(
                 "".join("outer iters = 5, residual = 1e-5 (c 1e-5, V 1e-6, phiE 0), "
-                        "clock = 1 s, converged = 1\n" for _ in range(3))
-                + "ExecutionTime = 3 s  ClockTime = 4 s\n")
+                        "phiE = 0.1 V, I = 0.1 A, clock = %d s, converged = 1\n" % (k + 1)
+                        for k in range(3)))
         # a case that was not run again: same results as timeStep.1, in the study meshX
         (run / "meshX.1").mkdir()
         (run / "meshX.1/case.meta").write_text("STUDY=meshX\nX_REFINE=1\nALIAS=timeStep.1\n")
@@ -372,7 +373,8 @@ def _selftest():
               < 1e-1)
         check("study: switch time from case.meta, discharge peak found",
               any(r["quantity"] == "c_peak_dis" for r in gg))
-        check("study: log statistics", rows[0]["steps"] == 3 and rows[0]["unconverged"] == 0)
+        check("study: log statistics (steps, not converged, wall clock)",
+              rows[0]["steps"] == 3 and rows[0]["unconverged"] == 0 and rows[0]["wall_s"] == 3)
         check("alias: a case without results of its own takes those of its target",
               status(run / "meshX.1") == "done"
               and data_dir(run / "meshX.1") == run / "timeStep.1")

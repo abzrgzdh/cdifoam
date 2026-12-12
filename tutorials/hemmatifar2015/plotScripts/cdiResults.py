@@ -200,7 +200,14 @@ def case_info(case):
 
 
 def log_stats(case):
-    """Statistics of the solver logs log.cdiFoam.* of a case (all attempts)."""
+    """Statistics of the solver logs log.cdiFoam.* of a case (all attempts).
+
+    The step lines of cdiFoam look like
+        outer iters = 4, residual = 1.6e-05 (c ..., V ..., phiE ...), phiE = ... V, I = ... A, clock = 7 s, converged = 1
+    The wall-clock time of a log is its last "clock" (the clock restarts with
+    every process run); a "ClockTime" line of the time loop is used as well if
+    there is one.
+    """
     case = Path(case)
     steps = unconv = 0
     iters = []
@@ -214,6 +221,10 @@ def log_stats(case):
                 steps += 1
                 iters.append(int(m.group(1)))
                 unconv += m.group(2) == "0"
+                # the step line carries the wall-clock time of the run so far
+                mc = re.search(r"clock = ([0-9.]+) s", line)
+                if mc:
+                    last_clock = max(last_clock, float(mc.group(1)))
                 continue
             m = re.search(r"ClockTime = ([0-9.]+) s", line)
             if m:
