@@ -287,7 +287,9 @@ def front_position(y, cm, y_if, Le, level=20.0):
     """Position of the micropore charging front in the electrode, as a fraction
     of the electrode thickness from the gap interface: first crossing of
     `level` of the micropore counterion concentration going from the interface
-    to the collector (0 = no charged region, 1 = all above `level`)."""
+    to the collector (0 = no charged region, 1 = all above `level`). cm and
+    level must be in the same unit; level 20 is for cm/c0 (about 30 at the
+    interface and 10 at the collector at t* = 1 to 4, SI Fig. S4)."""
     sel = y >= y_if
     yy, cc = y[sel], cm[sel]
     if len(yy) < 2:
@@ -300,6 +302,16 @@ def front_position(y, cm, y_if, Le, level=20.0):
     j = below[0]
     yf = yy[j - 1] + (level - cc[j - 1])*(yy[j] - yy[j - 1])/(cc[j] - cc[j - 1])
     return float((yf - y_if)/Le)
+
+
+def profile_front(case, tstar, info=None):
+    """front_position at t* = tstar from the profile of the case (NaN if there is
+    none). The sampled cmCounter is in mol/m3: it is divided by c0."""
+    info = info or case_info(case)
+    pr = profile(case, tstar*info["tau"])
+    if not pr or "cmCounter" not in pr[1]:
+        return float("nan")
+    return front_position(pr[0], pr[1]["cmCounter"]/info["c0"], info["half_gap"], info["Le"])
 
 
 # ---------------------------------------------------------------------------
@@ -378,9 +390,7 @@ def case_qoi(case):
         q[f"front_ts{n}"] = nan
     q["cmin_prof_ts1"] = nan
     for n in (2, 4):
-        pr = profile(case, n*tau)
-        if pr and "cmCounter" in pr[1]:
-            q[f"front_ts{n}"] = front_position(pr[0], pr[1]["cmCounter"], info["half_gap"], info["Le"])
+        q[f"front_ts{n}"] = profile_front(case, n, info)
     pr = profile(case, tau)
     if pr and "c" in pr[1]:
         sel = pr[0] >= info["half_gap"]
@@ -459,6 +469,27 @@ def _selftest():
     d, r = merge_blocks([c1, c2])
     check("resume, first row after the first step: Gamma_out continuous",
           np.allclose(np.diff(d[:, GAMMA_OUT]), 1.0) and d.shape[0] == 21)
+
+    # charging front of the micropores: profile of a real case layout, with the
+    # sampled cmCounter in mol/m3 (c0 = 20): 600 at the interface falling
+    # linearly to 200 at the collector -> level 20*c0 = 400 at half the electrode
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as tmp:
+        case = Path(tmp)
+        (case / "constant").mkdir()
+        (case / "constant/transportProperties").write_text("De 0.95e-09;\nc0 20;\n")
+        tau = case_info(case)["tau"]
+        d = case / "postProcessing/sampleMidline/960"
+        d.mkdir(parents=True)
+        y = np.linspace(1e-6, 1.079e-3, 432)
+        cm = np.where(y < 0.4e-3, 0.0, 600 - 400*(y - 0.4e-3)/0.68e-3)
+        np.savetxt(d / "midLine_V_VD_c_cmCounter.xy",
+                   np.column_stack([y, 0*y, 0*y, 0*y + 20, cm]))
+        f = profile_front(case, 960/tau)
+        check("front position: half of the electrode for cmCounter in mol/m3 (%.3f)" % f,
+              abs(f - 0.5) < 0.01)
+        check("front position: no sample near t* -> NaN",
+              np.isnan(profile_front(case, 5.0)))
 
     # truncated last line of a killed run is skipped
     import tempfile
