@@ -13,7 +13,7 @@ because another case has the same parameters (the driver does this for the
 baseline, which belongs to every study); its results are those of <other case>.
 
     study      varies        reference case        h of the GCI
-    outerTol   OUTER_TOL     smallest tolerance    -
+    outerTol   OUTER_TOL     smallest tolerance    OUTER_TOL
     timeStep   DT_FACTOR     smallest factor       DT_FACTOR
     meshX      X_REFINE      largest factor        cells^(-1)   (1/factor without checkMesh log)
     meshY      Y_REFINE      largest factor        cells^(-1)
@@ -24,7 +24,9 @@ number of time steps, of steps that stopped at nOuter without converging and the
 wall-clock time, and the difference to the reference case: of each quantity, of
 the outlet concentration curve over the whole run (RMS and maximum) and of the
 profiles across the cell. The mesh and time-step studies also get the grid
-convergence index of Celik et al., J. Fluids Eng. 130 (2008) 078001: the
+convergence index of Celik et al., J. Fluids Eng. 130 (2008) 078001 (for the outer
+tolerance with h = OUTER_TOL: the observed order of the convergence of a quantity
+with the tolerance and an estimate of what is left at the reference): the
 observed order p, the extrapolated value, the approximate relative error e_a,
 the GCI of the fine grid (safety factor 1.25) and the asymptotic-range check
 GCI32/(r^p GCI21) (about 1) from the three finest cases; with four or more
@@ -48,7 +50,7 @@ import cdiResults as R  # noqa: E402
 # study -> (meta key of the varied parameter, dimension of the refinement or
 # None, use cells for h)
 STUDIES = {
-    "outerTol": ("OUTER_TOL", None),
+    "outerTol": ("OUTER_TOL", "tol"),
     "timeStep": ("DT_FACTOR", "dt"),
     "meshX": ("X_REFINE", 1),
     "meshY": ("Y_REFINE", 1),
@@ -174,9 +176,7 @@ def analyse(run_dir, study, ref_name=None, qoi_filter=None, out=sys.stdout):
         return None
 
     # order: coarse -> fine
-    if study == "outerTol":
-        done.sort(key=lambda x: -x[0])
-    elif study == "timeStep":
+    if study in ("outerTol", "timeStep"):
         done.sort(key=lambda x: -x[0])
     else:
         done.sort(key=lambda x: x[0])
@@ -201,7 +201,10 @@ def analyse(run_dir, study, ref_name=None, qoi_filter=None, out=sys.stdout):
 
     # representative grid size h
     cells = [r["cells"] for r in rows]
-    if kind == "dt":
+    if kind == "tol":
+        h = [r["value"] for r in rows]
+        h_name = "outer tolerance"
+    elif kind == "dt":
         h = [r["value"] for r in rows]
         h_name = "dt factor"
     elif kind in (1, 2):
@@ -333,15 +336,15 @@ def _selftest():
     # a synthetic study: gamma_end(dt) = 10 + 2 dt, c(t) smooth
     with tempfile.TemporaryDirectory() as tmp:
         run = Path(tmp)
-        for f in (4, 2, 1, 0.5):
-            c = run / f"timeStep.{f}"
+        def make(run, study, key, f, dt):
+            c = run / f"{study}.{f}"
             (c / "postProcessing/cdiDiagnostics/0").mkdir(parents=True)
             (c / "constant").mkdir()
             (c / "constant/transportProperties").write_text("De 0.95e-09;\nc0 20;\n")
             (c / "case.meta").write_text(
-                f"STUDY=timeStep\nNAME={c.name}\nDT_FACTOR={f}\nT_CHARGE=3000\n")
+                f"STUDY={study}\nNAME={c.name}\n{key}={f}\nT_CHARGE=3000\n")
             (c / ".done").write_text("")
-            t = np.arange(0, 6000.1, 10.0*f)
+            t = np.arange(0, 6000.1, dt)
             if t[-1] < 6000:
                 t = np.append(t, 6000.0)
             b = np.zeros((len(t), 9))
@@ -357,6 +360,12 @@ def _selftest():
                 "".join("outer iters = 5, residual = 1e-5 (c 1e-5, V 1e-6, phiE 0), "
                         "phiE = 0.1 V, I = 0.1 A, clock = %d s, converged = 1\n" % (k + 1)
                         for k in range(3)))
+
+        for f in (4, 2, 1, 0.5):
+            make(run, "timeStep", "DT_FACTOR", f, 10.0*f)
+        for f in (1e-3, 1e-4, 1e-5):
+            make(run, "outerTol", "OUTER_TOL", f, 10.0)
+
         # a case that was not run again: same results as timeStep.1, in the study meshX
         (run / "meshX.1").mkdir()
         (run / "meshX.1/case.meta").write_text("STUDY=meshX\nX_REFINE=1\nALIAS=timeStep.1\n")
@@ -375,6 +384,11 @@ def _selftest():
               any(r["quantity"] == "c_peak_dis" for r in gg))
         check("study: log statistics (steps, not converged, wall clock)",
               rows[0]["steps"] == 3 and rows[0]["unconverged"] == 0 and rows[0]["wall_s"] == 3)
+        rows = analyse(run, "outerTol", out=io.StringIO())
+        gg = list(csv.DictReader(open(run / "gci.outerTol.csv")))
+        ge = [r for r in gg if r["quantity"] == "gamma_end_charge"][0]
+        check("outerTol study: error proportional to the tolerance -> p = 1",
+              rows is not None and abs(float(ge["p"]) - 1) < 1e-3)
         check("alias: a case without results of its own takes those of its target",
               status(run / "meshX.1") == "done"
               and data_dir(run / "meshX.1") == run / "timeStep.1")
