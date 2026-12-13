@@ -320,6 +320,8 @@ def profile_front(case, tstar, info=None):
 def switch_time(d, meta):
     """End of the charge [s], or None if the run contains only a charge."""
     t = d["t"]
+    if meta.get("CHARGE_ONLY") == "1":
+        return None                 # the run stops at the end of the charge
     if meta.get("T_CHARGE"):
         tsw = float(meta["T_CHARGE"])
     else:
