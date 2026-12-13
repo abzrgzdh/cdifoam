@@ -283,14 +283,17 @@ def profile(case, t, tol=60.0):
     return None
 
 
-def front_position(y, cm, y_if, Le, level=20.0):
+def front_position(y, cm, y_if, Le, level=20.0, skip=0.06):
     """Position of the micropore charging front in the electrode, as a fraction
     of the electrode thickness from the gap interface: first crossing of
     `level` of the micropore counterion concentration going from the interface
     to the collector (0 = no charged region, 1 = all above `level`). cm and
     level must be in the same unit; level 20 is for cm/c0 (about 30 at the
-    interface and 10 at the collector at t* = 1 to 4, SI Fig. S4)."""
-    sel = y >= y_if
+    interface and 10 at the collector at t* = 1 to 4, SI Fig. S4). The first
+    `skip` of the thickness next to the interface is left out: the sampled
+    cmCounter is blended with its value in the gap (0) there, as in
+    plotProfiles.py."""
+    sel = y >= y_if + skip*Le
     yy, cc = y[sel], cm[sel]
     if len(yy) < 2:
         return float("nan")
@@ -484,7 +487,9 @@ def _selftest():
         d = case / "postProcessing/sampleMidline/960"
         d.mkdir(parents=True)
         y = np.linspace(1e-6, 1.079e-3, 432)
-        cm = np.where(y < 0.4e-3, 0.0, 600 - 400*(y - 0.4e-3)/0.68e-3)
+        s = (y - 0.4e-3)/0.68e-3                      # position in the electrode
+        # the sample is blended with the gap value (0) within 3 % of the interface
+        cm = np.where(y < 0.4e-3, 0.0, (600 - 400*s)*np.minimum(1.0, s/0.03))
         np.savetxt(d / "midLine_V_VD_c_cmCounter.xy",
                    np.column_stack([y, 0*y, 0*y, 0*y + 20, cm]))
         f = profile_front(case, 960/tau)
