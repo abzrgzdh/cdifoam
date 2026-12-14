@@ -343,7 +343,7 @@ def case_qoi(case):
 
     c_*      flux-weighted outlet concentration c_out/c0
     gamma_*  Gamma_vol [mg/g] (salt stored in the micropores)
-    sigma_*  Sigma [C/g], I_* current [A]
+    sigma_*  Sigma [C/g], I_ts* current [A] at t* = 0.01, 0.05, 0.2, 1
     *_tsN    at t* = N;  *_end_charge at the end of the charge
     c_peak_dis  maximum of c_out/c0 after the short circuit
     front_tsN   position of the micropore front (see front_position) at t* = N
@@ -374,10 +374,11 @@ def case_qoi(case):
         q[f"gamma_ts{n}"] = at("gamma_vol", n)
     q["gamma_end_charge"] = float(np.interp(t_end_charge, t, d["gamma_vol"]))
     q["sigma_end_charge"] = float(np.interp(t_end_charge, t, d["sigma"]))
-    k = int(np.argmax(np.abs(d["I"][ch])))
-    q["I_peak"] = float(d["I"][ch][k])
-    q["tstar_I_peak"] = float(t[ch][k]/tau)
-    q["I_ts1"] = at("I", 1)
+    # The current at fixed times. Its peak is the first time step, whose value
+    # depends on the time step (the current is limited by Rc at t = 0), so the
+    # peak is not a quantity to compare between time steps.
+    for n, tag in ((0.01, "0p01"), (0.05, "0p05"), (0.2, "0p2"), (1, "1")):
+        q[f"I_ts{tag}"] = at("I", n)
 
     if tsw is not None:
         dis = t > tsw

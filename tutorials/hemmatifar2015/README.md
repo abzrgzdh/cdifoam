@@ -126,7 +126,7 @@ parameters as an earlier case of the run (the baseline is part of every study) i
 reported at the end and tried again when the run directory is continued.
 
 `plotScripts/studySummary.py RUN_DIR` prints, per study, the quantities of interest of each case (minimum of
-c_out/c0 and its time, c_out/c0, Gamma and Sigma at t* = 1, 2, 5 and at the end of the charge, peak current,
+c_out/c0 and its time, c_out/c0, Gamma and Sigma at t* = 1, 2, 5 and at the end of the charge, current at t* = 0.01, 0.05, 0.2 and 1,
 discharge peak, position of the micropore front, starvation minimum), the difference to the reference case (the
 finest or tightest; also for the whole outlet curve and the profiles across the cell), the number of time steps,
 the steps that stopped at `nOuter` without converging and the wall-clock time. For the time-step and mesh
