@@ -143,3 +143,7 @@ to the tightest case of the `outerTol` study, and look at "not converged" in the
 discharge and every run resumed after an interruption as one time series (a resumed run supersedes the rows of
 the interrupted one from its start time on; Gamma_out, which restarts from 0 in every run, is made continuous).
 
+`plotScripts/compareCases.py CASE_A CASE_B [--tmax T]` compares two cases column by column (merged diagnostics) and profile by profile
+(sample times that both have) and gives PASS or FAIL against a relative tolerance (`--rtol`, default 1e-9). Use it for two builds of
+the solver (compare up to a few seconds before the end time), a serial and a decomposed run, or a restarted and an uninterrupted run.
+
