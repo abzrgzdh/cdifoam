@@ -122,7 +122,7 @@ and the mesh are studied, and the time step is fixed in seconds (it does not fol
 study shows only the spatial error. Pass the same `STUDY` and settings when continuing a run directory; cases
 that are done are skipped and an interrupted case is resumed from its last checkpoint. A case with the same
 parameters as an earlier case of the run (the baseline is part of every study) is not run again.
-`./AllrunWithLogging` is the same with the output also stored in the run directory. Cases that failed are
+A case name (`meshX.0p25`) belongs to the settings it was made with: if a case of that name exists with other settings (e.g. the same `STUDY` and `LEVELS` but another `Y_REFINE`), the driver refuses to run it and does not touch it, so use another run directory for a study with other fixed settings. `./AllrunWithLogging` is the same with the output also stored in the run directory. Cases that failed are
 reported at the end and tried again when the run directory is continued.
 
 `plotScripts/studySummary.py RUN_DIR` prints, per study, the quantities of interest of each case (minimum of

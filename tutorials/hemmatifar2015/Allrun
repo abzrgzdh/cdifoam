@@ -301,6 +301,19 @@ do
     echo "Case ${NAME} (study ${STUDY}): ${config}"
     echo "***************************************"
 
+    # The name of the case must not be used with other settings: the case
+    # would be skipped as done or its case.meta overwritten. The case.meta
+    # of a case that exists is what writeMeta writes for its settings (an
+    # ALIAS line apart).
+    if [[ -f "${NAME}/case.meta" ]] \
+        && ! diff -q <(writeMeta) <(grep -v '^ALIAS=' "${NAME}/case.meta") > /dev/null
+    then
+        echo "ERROR: ${NAME} exists with other settings (compare ${NAME}/case.meta" \
+             "with the settings of this run). Use another run directory." >&2
+        nFailed=$(( nFailed + 1 ))
+        continue
+    fi
+
     # Same parameters as an earlier case of this run: do not run again
     KEY="$(norm "${OUTER_TOL}" outerTolerance)_$(norm "${MAX_OUTER}" maxOuterIterations)"
     KEY="${KEY}_$(norm "${DT_FACTOR}" timeStepFactor)_$(norm "${REFINE}" refinementLevel)"
