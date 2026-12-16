@@ -30,6 +30,13 @@
 #         1: stop every case after the charge (screening runs, e.g. with
 #         T_CHARGE=1460, t* = 3).
 #
+#     ALLOW_STALE_BUILD
+#         1: run although a source file of the repository is newer than the
+#         solver (cdiFoam) or the libraries (libcdi*) found in the environment.
+#         By default this is an error: rebuild with ./Allwmake, and source the
+#         environment of the repository (the one that sets PATH and
+#         FOAM_USER_APPBIN) before running.
+#
 #     V_CHARGE, T_CHARGE, T_DISCHARGE
 #         (optional) Cell voltage [V] and end times [s] of the charge and the
 #         discharge; defaults of base/Allrun (1 V, 7010 s, 13630 s).
@@ -83,6 +90,60 @@ then
     echo "Please source the OpenFOAM bashrc first!" >&2
     exit 1
 fi
+
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+# The solver: the one that is built from this repository
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+
+REPO_ROOT="$(cd "${BENCHMARK_ROOT}/../.." && pwd)"
+SOLVER="$(command -v cdiFoam)"
+if [[ -z "${SOLVER}" ]]
+then
+    echo "cdiFoam not found: source the environment of the repository first" >&2
+    exit 1
+fi
+
+# Short checksum of a file, whatever tool the system has
+shaOf()
+{
+    if command -v sha256sum > /dev/null
+    then
+        sha256sum "$1" | cut -c1-12
+    elif command -v shasum > /dev/null
+    then
+        shasum -a 256 "$1" | cut -c1-12
+    else
+        cksum "$1" | cut -d' ' -f1
+    fi
+}
+
+# A source file newer than the solver or than a library: not built from this tree
+STALE=""
+for built in "${SOLVER}" "${FOAM_USER_LIBBIN:-/nonexistent}"/libcdi*
+do
+    [[ -f "${built}" ]] || continue
+    STALE="${STALE}$(find "${REPO_ROOT}/applications" "${REPO_ROOT}/src" -type f \
+        \( -name '*.[CH]' -o -name files -o -name options \) -newer "${built}" 2> /dev/null | head -3)"
+done
+if [[ -n "${STALE}" && "${ALLOW_STALE_BUILD:-0}" != "1" ]]
+then
+    echo "ERROR: the solver is older than the sources (e.g. these files):" >&2
+    echo "${STALE}" >&2
+    echo "Solver: ${SOLVER}. Rebuild with ./Allwmake, or set ALLOW_STALE_BUILD=1." >&2
+    exit 1
+fi
+
+# What this run is made with, for the case directories (build.info)
+buildInfo()
+{
+    cat <<INFO
+DATE=$(date '+%Y-%m-%d %H:%M:%S')
+SOLVER=${SOLVER}
+SOLVER_BUILT=$(date -r "${SOLVER}" '+%Y-%m-%d %H:%M:%S' 2> /dev/null)
+SOLVER_SHA=$(shaOf "${SOLVER}")
+REPO=$(git -C "${REPO_ROOT}" describe --always --dirty 2> /dev/null || echo unknown)
+INFO
+}
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Settings of the run that are not varied by the study (empty: keep base/)
@@ -192,6 +253,9 @@ else
     RUN_DIR="${BENCHMARK_ROOT}/run_${CPU_TYPE}_$(date +%Y%m%d_%H%M%S)"
 fi
 
+echo "Solver: ${SOLVER} (built $(date -r "${SOLVER}" '+%Y-%m-%d %H:%M:%S' 2> /dev/null), sha $(shaOf "${SOLVER}"))"
+echo "Repository: $(git -C "${REPO_ROOT}" describe --always --dirty 2> /dev/null || echo unknown)"
+
 if [[ -d "${RUN_DIR}" ]]
 then
     echo "Continuing ${RUN_DIR}"
@@ -200,6 +264,7 @@ else
     mkdir -p "${RUN_DIR}" || exit 1
 fi
 mkdir -p "${RUN_DIR}/.params"
+{ echo "# $(date)"; buildInfo; } >> "${RUN_DIR}/build.info"
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
 # Functions
@@ -357,6 +422,8 @@ do
     [[ -n "${V_CHARGE:-}" ]]    && export V_CHARGE
     [[ -n "${T_CHARGE:-}" ]]    && export T_CHARGE
     [[ -n "${T_DISCHARGE:-}" ]] && export T_DISCHARGE
+
+    buildInfo >> "${NAME}/build.info"
 
     echo "Running ./Allrun${ARGS} in ${NAME} ($(date))"
     START=$(date +%s)

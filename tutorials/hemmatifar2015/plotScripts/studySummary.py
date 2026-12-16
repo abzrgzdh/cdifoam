@@ -142,6 +142,26 @@ def data_dir(case):
     return case
 
 
+def solver_shas(case):
+    """Checksums of the solver binaries that ran the case (build.info, written by
+    the driver before every process run); empty if there is no build.info."""
+    shas = []
+    try:
+        for line in (data_dir(case) / "build.info").read_text().splitlines():
+            if line.startswith("SOLVER_SHA="):
+                shas.append(line.split("=", 1)[1].strip())
+    except OSError:
+        pass
+    return shas
+
+
+def target_end_time(case):
+    """The end time the run was asked for (case.meta), or None."""
+    m = R.read_meta(data_dir(case))
+    key = "T_CHARGE" if m.get("CHARGE_ONLY") == "1" else "T_DISCHARGE"
+    return fnum(m.get(key)) if m.get(key) else None
+
+
 def fnum(s):
     try:
         return float(s)
@@ -190,7 +210,8 @@ def analyse(run_dir, study, ref_name=None, qoi_filter=None, out=sys.stdout):
         cd = data_dir(c)
         q = R.case_qoi(cd)
         ls = R.log_stats(cd)
-        row = dict(case=c.name, value=v, status="done", **ls, **q)
+        d = R.load_diagnostics(cd)
+        row = dict(case=c.name, value=v, status="done", t_end=float(d["t"][-1]), **ls, **q)
         if cd != refdata:
             row["curve_rms"], row["curve_max"] = R.curve_difference(cd, refdata)
             row["prof_c_ts1"] = R.profile_difference(cd, refdata, 1, "c")
@@ -218,7 +239,7 @@ def analyse(run_dir, study, ref_name=None, qoi_filter=None, out=sys.stdout):
         h, h_name = None, None
 
     qnames = [k for k in rows[0] if k not in
-              ("case", "value", "status", "steps", "unconverged", "mean_iters",
+              ("case", "value", "status", "t_end", "steps", "unconverged", "mean_iters",
                "max_iters", "wall_s", "cells", "curve_rms", "curve_max",
                "prof_c_ts1", "prof_cm_ts2")]
     if qoi_filter:
@@ -235,10 +256,30 @@ def analyse(run_dir, study, ref_name=None, qoi_filter=None, out=sys.stdout):
 
     line(key, [r["value"] for r in rows])
     line("cells", [r["cells"] if r["cells"] else NAN for r in rows], "{:.0f}")
+    line("last time [s]", [r["t_end"] for r in rows], "{:.6g}")
     line("time steps", [r["steps"] for r in rows], "{:.0f}")
     line("not converged", [r["unconverged"] for r in rows], "{:.0f}")
     line("outer iters, mean", [r["mean_iters"] for r in rows], "{:.2f}")
     line("wall clock [h]", [r["wall_s"]/3600 for r in rows], "{:.3f}")
+    # the run ends exactly at its end time (cdiControl), else it is an old solver
+    late = []
+    for (v, c), r in zip(done, rows):
+        target = target_end_time(c)
+        if target is not None and abs(r["t_end"] - target) > 1e-6*target:
+            late.append(f"{c.name} ends at {r['t_end']:.6g} s, not at {target:g} s")
+    if late:
+        print("WARNING: " + "; ".join(late) + ". A solver built before 'cdiControl: end the "
+              "run exactly at endTime' stops up to half a time step early or late, which "
+              "adds a spurious difference to the end-of-charge quantities.", file=out)
+    shas = [solver_shas(c) for _, c in done]
+    known = sorted({s for ss in shas for s in ss})
+    if len(known) > 1 or (known and any(not ss for ss in shas)):
+        print("WARNING: the cases were not all run with the same solver binary: "
+              + ", ".join(f"{s} ({sum(s in ss for ss in shas)} case(s))" for s in known)
+              + (f", unknown ({sum(not ss for ss in shas)} case(s))" if any(not ss for ss in shas) else ""),
+              file=out)
+    elif known:
+        print(f"solver binary {known[0]} for all cases", file=out)
     print("-- quantities of interest", file=out)
     for k in qnames:
         line(k, [r[k] for r in rows])
@@ -366,6 +407,25 @@ def _selftest():
         for f in (1e-3, 1e-4, 1e-5):
             make(run, "outerTol", "OUTER_TOL", f, 10.0)
 
+        # end time: a case that stops at 3000.34 s although 3000 s was asked for,
+        # and solver binaries
+        for c in (run / "timeStep.1", run / "timeStep.2"):
+            m = (c / "case.meta").read_text() + "CHARGE_ONLY=1\n"
+            (c / "case.meta").write_text(m)
+        (run / "timeStep.1/build.info").write_text("SOLVER_SHA=aaaaaaaaaaaa\n")
+        (run / "timeStep.2/build.info").write_text("SOLVER_SHA=bbbbbbbbbbbb\n")
+        buf0 = io.StringIO()
+        analyse(run, "timeStep", out=buf0)
+        txt0 = buf0.getvalue()
+        check("warns about a case that does not end at its end time",
+              "WARNING: " in txt0 and "not at 3000 s" in txt0)
+        check("warns about different solver binaries",
+              "not all run with the same solver binary" in txt0 and "aaaaaaaaaaaa" in txt0)
+        check("last time row printed", "last time [s]" in txt0)
+        for c in (run / "timeStep.1", run / "timeStep.2"):
+            m = (c / "case.meta").read_text().replace("CHARGE_ONLY=1\n", "")
+            (c / "case.meta").write_text(m)
+            (c / "build.info").unlink()
         # a case that was not run again: same results as timeStep.1, in the study meshX
         (run / "meshX.1").mkdir()
         (run / "meshX.1/case.meta").write_text("STUDY=meshX\nX_REFINE=1\nALIAS=timeStep.1\n")
