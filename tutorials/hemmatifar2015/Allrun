@@ -32,10 +32,12 @@
 #
 #     ALLOW_STALE_BUILD
 #         1: run although a source file of the repository is newer than the
-#         solver (cdiFoam) or the libraries (libcdi*) found in the environment.
+#         solver (cdiFoam) or the libraries (libcdi*) found in the environment,
+#         or although more than one cdiFoam (PATH) or libcdi* directory
+#         (FOAM_MODULE_PREFIX/lib, FOAM_USER_LIBBIN, LD_LIBRARY_PATH) is found.
 #         By default this is an error: rebuild with ./Allwmake, and source the
-#         environment of the repository (the one that sets PATH and
-#         FOAM_USER_APPBIN) before running.
+#         environment of the repository (the one that sets the PATH, e.g. with
+#         FOAM_MODULE_PREFIX) in a new shell before running.
 #
 #     V_CHARGE, T_CHARGE, T_DISCHARGE
 #         (optional) Cell voltage [V] and end times [s] of the charge and the
@@ -117,17 +119,58 @@ shaOf()
     fi
 }
 
+# The libraries libcdi* that the solver can load: in FOAM_MODULE_LIBBIN or
+# <FOAM_MODULE_PREFIX>/lib (builds with a module prefix), FOAM_USER_LIBBIN, and
+# the directories of the library path
+LIBFILES=()
+LIBDIRS=""
+IFS=':' read -r -a CANDIDATES <<< \
+    "${FOAM_MODULE_LIBBIN:-}:${FOAM_MODULE_PREFIX:+${FOAM_MODULE_PREFIX}/lib}:${FOAM_USER_LIBBIN:-}:${LD_LIBRARY_PATH:-}:${DYLD_LIBRARY_PATH:-}"
+for dir in "${CANDIDATES[@]}"
+do
+    [[ -d "${dir}" ]] || continue
+    dir="$(cd "${dir}" && pwd -P)"
+    found=0
+    for lib in "${dir}"/libcdi*
+    do
+        [[ -f "${lib}" ]] || continue
+        found=1
+        case " ${LIBFILES[*]} " in *" ${lib} "*) ;; *) LIBFILES+=("${lib}") ;; esac
+    done
+    if (( found )) && [[ " ${LIBDIRS} " != *" ${dir} "* ]]
+    then
+        LIBDIRS="${LIBDIRS} ${dir}"
+    fi
+done
+
+# One solver and one set of libraries: a second cdiFoam in the PATH, or libcdi*
+# in a second directory (an old build, another worktree), can be the one that runs
+SOLVERS="$(type -aP cdiFoam | sort -u)"
+if [[ "$(echo "${SOLVERS}" | wc -l)" -gt 1 || "$(echo ${LIBDIRS} | wc -w)" -gt 1 ]]
+then
+    if [[ "${ALLOW_STALE_BUILD:-0}" != "1" ]]
+    then
+        echo "ERROR: more than one build can be found:" >&2
+        echo "cdiFoam in the PATH:" >&2; echo "${SOLVERS}" | sed 's/^/    /' >&2
+        echo "libcdi* in:" >&2; for d in ${LIBDIRS}; do echo "    ${d}" >&2; done
+        echo "Remove the old ones (or start a new shell with only the environment" \
+             "of this repository), or set ALLOW_STALE_BUILD=1." >&2
+        exit 1
+    fi
+fi
+
 # A source file newer than the solver or than a library: not built from this tree
 STALE=""
-for built in "${SOLVER}" "${FOAM_USER_LIBBIN:-/nonexistent}"/libcdi*
+for built in "${SOLVER}" "${LIBFILES[@]}"
 do
     [[ -f "${built}" ]] || continue
     STALE="${STALE}$(find "${REPO_ROOT}/applications" "${REPO_ROOT}/src" -type f \
-        \( -name '*.[CH]' -o -name files -o -name options \) -newer "${built}" 2> /dev/null | head -3)"
+        \( -name '*.[CH]' -o -name files -o -name options \) -newer "${built}" 2> /dev/null)"$'\n'
 done
+STALE="$(echo "${STALE}" | sort -u | sed '/^$/d' | head -3)"
 if [[ -n "${STALE}" && "${ALLOW_STALE_BUILD:-0}" != "1" ]]
 then
-    echo "ERROR: the solver is older than the sources (e.g. these files):" >&2
+    echo "ERROR: the solver or a library is older than the sources (e.g. these files):" >&2
     echo "${STALE}" >&2
     echo "Solver: ${SOLVER}. Rebuild with ./Allwmake, or set ALLOW_STALE_BUILD=1." >&2
     exit 1
@@ -141,6 +184,7 @@ DATE=$(date '+%Y-%m-%d %H:%M:%S')
 SOLVER=${SOLVER}
 SOLVER_BUILT=$(date -r "${SOLVER}" '+%Y-%m-%d %H:%M:%S' 2> /dev/null)
 SOLVER_SHA=$(shaOf "${SOLVER}")
+$(for lib in "${LIBFILES[@]}"; do echo "LIB=${lib} $(shaOf "${lib}")"; done)
 REPO=$(git -C "${REPO_ROOT}" describe --always --dirty 2> /dev/null || echo unknown)
 INFO
 }
