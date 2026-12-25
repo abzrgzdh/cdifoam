@@ -328,13 +328,16 @@ def switch_time(d, meta):
     if meta.get("T_CHARGE"):
         tsw = float(meta["T_CHARGE"])
     else:
-        # the current changes sign when the cell is short-circuited
+        # The current changes sign when the cell is short-circuited. The end of
+        # the charge is the last row before that: the first row with a negative
+        # current is already a time step into the discharge, where the stored
+        # salt falls quickly.
         I = d["I"]
         k = int(np.argmax(np.abs(I)))
         neg = np.nonzero(I[k:] < -0.01*abs(I[k]))[0]
         if len(neg) == 0:
             return None
-        tsw = t[k + neg[0]]
+        tsw = t[k + neg[0] - 1]
     return tsw if tsw < t[-1] - 1e-6*max(t[-1], 1.0) else None
 
 
@@ -498,6 +501,17 @@ def _selftest():
               abs(f - 0.5) < 0.01)
         check("front position: no sample near t* -> NaN",
               np.isnan(profile_front(case, 5.0)))
+
+    # end of the charge found from the sign of the current: the last row of the
+    # charge, not the first row of the discharge
+    t_ = np.arange(0.0, 11.0)
+    I_ = np.where(t_ <= 5, 0.1, -0.05)
+    dd = {"t": t_, "I": I_}
+    check("switch time: last charge row (t = 5), not the first discharge row",
+          switch_time(dd, {}) == 5.0)
+    check("switch time: charge-only run has none", switch_time({"t": t_, "I": 0.1 + 0*t_}, {}) is None)
+    check("switch time: CHARGE_ONLY in case.meta has none",
+          switch_time(dd, {"CHARGE_ONLY": "1"}) is None)
 
     # truncated last line of a killed run is skipped
     import tempfile
