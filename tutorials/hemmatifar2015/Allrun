@@ -30,6 +30,17 @@
 #         1: stop every case after the charge (screening runs, e.g. with
 #         T_CHARGE=1460, t* = 3).
 #
+#     SET_ENTRIES
+#         (optional) Entries of the case to set, for ALL cases of the run:
+#         "file:key=value;file:key=value", the file relative to the case
+#         directory, e.g. for 200 mM instead of 20 mM:
+#         SET_ENTRIES="constant/transportProperties:c0=200;0.orig/c:internalField=uniform 200"
+#         The entry must be a one-line "key value;" that appears exactly once
+#         in the file, and the value must not contain / & | or backslash.
+#         It is part of case.meta, so a case name cannot be reused with other
+#         entries. Physical inputs of the reference paper (Rc, De, Cm, ...)
+#         are not changed this way.
+#
 #     ALLOW_STALE_BUILD
 #         1: run although a source file of the repository is newer than the
 #         solver (cdiFoam) or the libraries (libcdi*) found in the environment,
@@ -325,6 +336,25 @@ setEntry()
         || { echo "Cannot set '$2' in $1" >&2; return 1; }
 }
 
+# setUnique <file> <keyword> <value>: setEntry, for an entry that appears
+# exactly once in the file
+setUnique()
+{
+    local n
+    if [[ "$3" == *[/\&\|]* || "$3" == *'\\'* ]]
+    then
+        echo "The value '$3' of '$2' must not contain / & | or backslash" >&2
+        return 1
+    fi
+    n=$(grep -c "^[[:space:]]*$2[[:space:]]" "$1" 2> /dev/null)
+    if [[ "${n}" != "1" ]]
+    then
+        echo "The entry '$2' must appear exactly once in $1 (found ${n:-0})" >&2
+        return 1
+    fi
+    setEntry "$1" "$2" "$3"
+}
+
 # Value of an entry of base/system/caseParameters.H
 baseValue()
 {
@@ -358,6 +388,11 @@ CHARGE_ONLY=${CHARGE_ONLY}
 PARALLEL=${PARALLEL}
 NUMBER_OF_SUBDOMAINS=${NUMBER_OF_SUBDOMAINS}
 META
+    # only when set: the case.meta of earlier runs stay valid
+    if [[ -n "${SET_ENTRIES:-}" ]]
+    then
+        echo "SET_ENTRIES=${SET_ENTRIES}"
+    fi
 }
 
 # Make the case directory ${NAME} from base/ with the parameters of the case
@@ -376,6 +411,16 @@ prepareCase()
         [[ -n "${X_REFINE}" ]]   && { setEntry system/caseParameters.H xRefinement "${X_REFINE}" || exit 1; }
         [[ -n "${Y_REFINE}" ]]   && { setEntry system/caseParameters.H yRefinement "${Y_REFINE}" || exit 1; }
         [[ -n "${REFINE}" ]]     && { setEntry system/caseParameters.H refinementLevel "${REFINE}" || exit 1; }
+
+        if [[ -n "${SET_ENTRIES:-}" ]]
+        then
+            IFS=';' read -r -a ENTRIES <<< "${SET_ENTRIES}"
+            for entry in "${ENTRIES[@]}"
+            do
+                rest="${entry#*:}"
+                setUnique "${entry%%:*}" "${rest%%=*}" "${rest#*=}" || exit 1
+            done
+        fi
 
         if (( PARALLEL == 1 ))
         then
@@ -429,6 +474,10 @@ do
     KEY="${KEY}_$(norm "${X_REFINE}" xRefinement)_$(norm "${Y_REFINE}" yRefinement)"
     KEY="${KEY}_${V_CHARGE:-v}_${T_CHARGE:-t}_${T_DISCHARGE:-t}"
     KEY="${KEY}_${CHARGE_ONLY}_${PARALLEL}_${NUMBER_OF_SUBDOMAINS}"
+    if [[ -n "${SET_ENTRIES:-}" ]]
+    then
+        KEY="${KEY}_set$(printf '%s' "${SET_ENTRIES}" | cksum | cut -d' ' -f1)"
+    fi
     if [[ -f ".params/${KEY}" ]]
     then
         ORIGINAL="$(< ".params/${KEY}")"
